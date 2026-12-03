@@ -1,0 +1,1 @@
+ALTER TABLE users ALTER COLUMN phone_masked DROP NOT NULL;

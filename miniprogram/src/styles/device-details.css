@@ -1,0 +1,147 @@
+.device-header {
+  padding-top: env(safe-area-inset-top);
+  padding-bottom: 24rpx;
+  border-bottom: 1px solid #efe0d6;
+  background: #fffcfa;
+}
+
+.header-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.back-button {
+  position: absolute;
+  left: 46rpx;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 58rpx;
+  max-width: none;
+  height: 58rpx;
+  margin: 0;
+  padding: 0;
+  border-radius: 50%;
+  background: #fcf1eb;
+  color: #30231c;
+}
+
+.back-chevron {
+  box-sizing: border-box;
+  width: 14rpx;
+  height: 14rpx;
+  margin-left: 5rpx;
+  border: 3rpx solid currentColor;
+  border-top: 0;
+  border-left: 0;
+  border-radius: 2rpx;
+  transform: rotate(135deg);
+}
+
+.header-title {
+  font-size: 32rpx;
+  font-weight: 750;
+}
+
+.summary-row {
+  display: flex;
+  align-items: center;
+  gap: 18rpx;
+}
+
+.tracker-tile {
+  display: flex;
+  flex: 0 0 92rpx;
+  align-items: center;
+  justify-content: center;
+  height: 92rpx;
+  border-radius: 28rpx;
+  background: #f6e6dc;
+}
+
+.tracker {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 47rpx;
+  height: 40rpx;
+  border-radius: 9rpx;
+  background: #292522;
+}
+
+.tracker::before,
+.tracker::after {
+  position: absolute;
+  top: 10rpx;
+  width: 11rpx;
+  height: 20rpx;
+  border-radius: 4rpx;
+  background: inherit;
+  content: '';
+}
+
+.tracker::before {
+  left: -8rpx;
+}
+
+.tracker::after {
+  right: -8rpx;
+}
+
+.paw {
+  position: relative;
+  width: 16rpx;
+  height: 12rpx;
+  margin-top: 9rpx;
+  border-radius: 65% 65% 42% 42%;
+  background: #fffdfc;
+}
+
+.paw::before {
+  position: absolute;
+  top: -9rpx;
+  left: 1rpx;
+  width: 5rpx;
+  height: 7rpx;
+  border-radius: 50%;
+  background: #fffdfc;
+  box-shadow: -7rpx 4rpx #fffdfc, 8rpx 0 #fffdfc, 15rpx 4rpx #fffdfc;
+  content: '';
+}
+
+.summary-title {
+  flex: 1;
+  min-width: 0;
+  font-size: 36rpx;
+  font-weight: 750;
+  line-height: 1.3;
+}
+
+.status {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 8rpx;
+  padding: 5rpx 12rpx;
+  border-radius: 24rpx;
+  background: #f0e7df;
+  color: #785f51;
+  font-size: 24rpx;
+  line-height: 1.3;
+  white-space: nowrap;
+}
+
+.status.online {
+  background: #eaf5ec;
+  color: #276749;
+}
+
+.status-dot {
+  width: 10rpx;
+  height: 10rpx;
+  border-radius: 50%;
+  background: currentColor;
+}
