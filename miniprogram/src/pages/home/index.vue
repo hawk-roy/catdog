@@ -70,7 +70,7 @@
             </view>
           </view>
         </view>
-        <button v-if="pet.binding" class="view-location" @tap="openLocation">
+        <button v-if="pet.binding" class="view-location" @tap="openLocation(pet)">
           <view class="location-icon" />
           <text>查看位置</text>
         </button>
@@ -97,6 +97,7 @@ import { onLoad, onPullDownRefresh, onShow, onUnload } from '@dcloudio/uni-app'
 import AppNavigation from '../../components/AppNavigation.vue'
 import { useCapsuleLayout } from '../../composables/useCapsuleLayout.js'
 import { isLocalWeChatDevelopment } from '../../config.js'
+import { openLocationTab, rememberLastViewedPet } from '../../services/location.js'
 import { avatarSource, downloadPetAvatar, listPets, removePetFromHome } from '../../services/pets.js'
 import { getSession, goToLogin, requireSession } from '../../services/session.js'
 
@@ -273,9 +274,22 @@ function backToTop() {
   uni.pageScrollTo({ scrollTop: 0, duration: 200 })
 }
 
-function openLocation() {
-  const needsDevice = loadState.value === 'ready' && !pets.value.some((pet) => pet.binding)
-  uni.showToast({ title: needsDevice ? '请先添加设备' : '定位功能暂未开放', icon: 'none' })
+function openLocation(pet) {
+  const session = requireSession()
+  if (!session) return
+  if (!pet?.petId || !pet.binding?.deviceId) {
+    const title = loadState.value === 'ready' ? '请先添加设备' : '暂时无法读取设备'
+    uni.showToast({ title, icon: 'none' })
+    return
+  }
+  const { petId } = pet
+  const { userId } = session.user
+  uni.navigateTo({
+    url: `/pages/location/index?petId=${encodeURIComponent(petId)}`,
+    success: () => {
+      if (getSession() === session) rememberLastViewedPet(userId, petId)
+    },
+  })
 }
 
 function connectionLabel(device) {
@@ -347,7 +361,7 @@ function selectTab(tab) {
   if (tab === 'home') {
     backToTop()
   } else if (tab === 'location') {
-    openLocation()
+    openLocationTab()
   } else if (tab === 'profile' && requireSession()) {
     uni.navigateTo({ url: '/pages/profile/index' })
   }

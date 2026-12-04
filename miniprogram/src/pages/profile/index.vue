@@ -46,6 +46,7 @@ import { onShow, onUnload } from '@dcloudio/uni-app'
 import AppNavigation from '../../components/AppNavigation.vue'
 import { useAccountAvatar } from '../../composables/useAccountAvatar.js'
 import { useCapsuleLayout } from '../../composables/useCapsuleLayout.js'
+import { openLocationTab } from '../../services/location.js'
 import { listPets } from '../../services/pets.js'
 import { defaultAccountAvatar, localNickname } from '../../services/profile.js'
 import { getSession, goToLogin, requireSession } from '../../services/session.js'
@@ -114,12 +115,10 @@ function openSecurity() {
 }
 
 function selectTab(tab) {
-  if (!requireSession()) return
-  if (tab === 'home') {
+  if (tab === 'home' && requireSession()) {
     uni.navigateBack({ fail: () => uni.reLaunch({ url: '/pages/home/index' }) })
   } else if (tab === 'location') {
-    const needsDevice = pets.value && !pets.value.some((pet) => pet.binding)
-    uni.showToast({ title: needsDevice ? '请先添加设备' : '定位功能暂未开放', icon: 'none' })
+    openLocationTab()
   }
 }
 </script>

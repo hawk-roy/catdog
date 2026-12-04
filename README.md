@@ -63,3 +63,11 @@ $testTracker.deviceCode | Set-Clipboard
 ## PR-07 从首页移除宠物卡片
 
 点击未绑定宠物卡片右侧的三点按钮，确认「移除」后，首页会隐藏该宠物的卡片。宠物档案、头像和历史绑定保留。已绑定的宠物需先解除设备绑定。
+
+## 宠物定位页联调
+
+从首页已绑定的宠物卡片点击「查看位置」，可打开该宠物的定位页。微信小程序使用内置腾讯地图。拖动底部面板的把手或宠物信息区域可以展开、折叠。没有设备上报时，地图只展示默认视野。
+
+底部「定位」标签优先显示当前账号上次从首页主动查看的已绑定宠物。没有可用的查看记录时，在当前页提示从首页选择宠物；没有已绑定的定位器时，在当前页提示添加或绑定。
+
+真实数据接入 `miniprogram/src/services/location.js` 的 `fetchTrackerSnapshot({ deviceId, accessToken })`。以当前宠物的绑定设备为单位返回电量百分比 `batteryPct`、信号格数 `signalBars`（0–4）和最新定位 `position`。缺失值用 `null`。定位包含 GCJ-02 的 `latitude`、`longitude`，以及可缺省的 `address` 和 ISO 8601 格式的 `recordedAt`。

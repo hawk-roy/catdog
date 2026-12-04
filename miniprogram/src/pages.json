@@ -20,6 +20,14 @@
       }
     },
     {
+      "path": "pages/location/index",
+      "style": {
+        "navigationStyle": "custom",
+        "navigationBarTitleText": "定位",
+        "disableScroll": true
+      }
+    },
+    {
       "path": "pages/profile/index",
       "style": {
         "navigationStyle": "custom",
