@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"strings"
 	"time"
+
+	"github.com/hawk-roy/catdog/server/internal/avatar"
 )
 
 var (
@@ -43,6 +45,8 @@ type Store interface {
 	StartSession(ctx context.Context, login Login, session Session) (Account, error)
 	RevokeSession(ctx context.Context, tokenHash [32]byte, now time.Time) error
 	SessionUser(ctx context.Context, tokenHash [32]byte, now time.Time) (string, error)
+	UpdateProfile(ctx context.Context, userID, nickname string, photo *avatar.Image) (Account, error)
+	AccountAvatar(ctx context.Context, userID string) (avatar.Image, error)
 }
 
 type WeChat interface {
@@ -62,6 +66,13 @@ type User struct {
 	Nickname    string  `json:"nickname"`
 	AvatarURL   *string `json:"avatarUrl"`
 	PhoneMasked *string `json:"phoneMasked"`
+}
+
+func (account Account) user() User {
+	return User{
+		UserID: account.UserID, Nickname: account.Nickname,
+		AvatarURL: account.AvatarURL, PhoneMasked: account.PhoneMasked,
+	}
 }
 
 type LoginResponse struct {
@@ -134,9 +145,7 @@ func (s *Service) Login(ctx context.Context, req LoginRequest) (LoginResponse, e
 	return LoginResponse{
 		AccessToken: token,
 		ExpiresIn:   int(sessionLifetime / time.Second),
-		User: User{
-			UserID: account.UserID, Nickname: account.Nickname, AvatarURL: account.AvatarURL, PhoneMasked: account.PhoneMasked,
-		},
+		User:        account.user(),
 	}, nil
 }
 

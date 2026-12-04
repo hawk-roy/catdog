@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/hawk-roy/catdog/server/internal/auth"
+	"github.com/hawk-roy/catdog/server/internal/avatar"
 )
 
 func TestLoginAndLogout(t *testing.T) {
@@ -135,6 +136,7 @@ func (w *testWeChat) PhoneNumber(_ context.Context, code, _ string) (string, err
 type testStore struct {
 	account  auth.Account
 	sessions map[[32]byte]auth.Session
+	photo    *avatar.Image
 }
 
 func (s *testStore) FindAccount(context.Context, string, string) (auth.Account, error) {
@@ -170,4 +172,24 @@ func (s *testStore) SessionUser(_ context.Context, hash [32]byte, now time.Time)
 		return "", auth.ErrUnauthenticated
 	}
 	return s.account.UserID, nil
+}
+
+func (s *testStore) UpdateProfile(_ context.Context, userID, nickname string, photo *avatar.Image) (auth.Account, error) {
+	if s.account.UserID != userID {
+		return auth.Account{}, auth.ErrUnauthenticated
+	}
+	s.account.Nickname = nickname
+	if photo != nil {
+		path := auth.AccountAvatarPath
+		s.account.AvatarURL = &path
+		s.photo = photo
+	}
+	return s.account, nil
+}
+
+func (s *testStore) AccountAvatar(_ context.Context, userID string) (avatar.Image, error) {
+	if s.account.UserID != userID || s.photo == nil {
+		return avatar.Image{}, auth.ErrAvatarNotFound
+	}
+	return *s.photo, nil
 }

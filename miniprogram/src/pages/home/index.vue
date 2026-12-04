@@ -87,36 +87,23 @@
       <text>已解除绑定</text>
     </view>
 
-    <view class="navigation">
-      <button class="navigation-button active" aria-label="首页" @tap="backToTop">
-        <view class="navigation-badge"><view class="house-icon" /></view>
-        <text>首页</text>
-      </button>
-      <button class="navigation-button" @tap="openLocation">
-        <view class="navigation-badge"><view class="location-icon" /></view>
-        <text>定位</text>
-      </button>
-      <button class="navigation-button" :disabled="loggingOut" @tap="openAccountMenu">
-        <view class="navigation-badge"><view class="profile-icon" /></view>
-        <text>{{ loggingOut ? '正在退出' : '我的' }}</text>
-      </button>
-    </view>
+    <AppNavigation active-tab="home" @select="selectTab" />
   </view>
 </template>
 
 <script setup>
 import { ref } from 'vue'
 import { onLoad, onPullDownRefresh, onShow, onUnload } from '@dcloudio/uni-app'
+import AppNavigation from '../../components/AppNavigation.vue'
 import { useCapsuleLayout } from '../../composables/useCapsuleLayout.js'
 import { isLocalWeChatDevelopment } from '../../config.js'
 import { avatarSource, downloadPetAvatar, listPets, removePetFromHome } from '../../services/pets.js'
-import { endSession, getSession, goToLogin, requireSession } from '../../services/session.js'
+import { getSession, goToLogin, requireSession } from '../../services/session.js'
 
 const pets = ref([])
 const failedAvatars = ref({})
 const avatarFiles = ref({})
 const loadState = ref('loading')
-const loggingOut = ref(false)
 const showUnbindNotice = ref(false)
 const removingPetId = ref('')
 const { top: brandTop, height: brandHeight } = useCapsuleLayout()
@@ -356,27 +343,13 @@ async function confirmRemovePet(pet) {
   }
 }
 
-function openAccountMenu() {
-  uni.showActionSheet({
-    itemList: ['退出登录'],
-    success: signOut,
-  })
-}
-
-async function signOut() {
-  if (loggingOut.value) {
-    return
-  }
-  loggingOut.value = true
-  try {
-    await endSession()
-    requestSequence++
-    clearAvatarState()
-    goToLogin()
-  } catch {
-    uni.showToast({ title: '退出登录失败，请重试', icon: 'none' })
-  } finally {
-    loggingOut.value = false
+function selectTab(tab) {
+  if (tab === 'home') {
+    backToTop()
+  } else if (tab === 'location') {
+    openLocation()
+  } else if (tab === 'profile' && requireSession()) {
+    uni.navigateTo({ url: '/pages/profile/index' })
   }
 }
 </script>
@@ -841,77 +814,6 @@ button::after {
   content: '';
 }
 
-.navigation {
-  position: fixed;
-  z-index: 1;
-  right: 0;
-  bottom: 0;
-  left: 0;
-  display: flex;
-  padding: 0 30rpx env(safe-area-inset-bottom);
-  border-top: 1px solid #ebd5ca;
-  background: #fff9f5;
-}
-
-.navigation-button {
-  display: flex;
-  flex: 1;
-  min-width: 0;
-  height: var(--nav-height);
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 6rpx;
-  border-radius: 0;
-  background: transparent;
-  color: var(--muted);
-  font-size: 21rpx;
-}
-
-.navigation-button.active {
-  color: #ae4524;
-  font-weight: 650;
-}
-
-.navigation-badge {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 72rpx;
-  height: 45rpx;
-  border-radius: 24rpx;
-}
-
-.active .navigation-badge {
-  background: #f7ddcf;
-}
-
-.house-icon {
-  position: relative;
-  box-sizing: border-box;
-  width: 22rpx;
-  height: 17rpx;
-  margin-top: 7rpx;
-  border: 2rpx solid currentColor;
-  border-top: 0;
-  border-radius: 3rpx;
-}
-
-.house-icon::before {
-  position: absolute;
-  top: -10rpx;
-  left: 0;
-  box-sizing: border-box;
-  width: 18rpx;
-  height: 18rpx;
-  border: 2rpx solid currentColor;
-  border-right: 0;
-  border-bottom: 0;
-  border-radius: 2rpx;
-  transform: rotate(45deg);
-  content: '';
-}
-
 .location-icon {
   position: relative;
   box-sizing: border-box;
@@ -931,29 +833,6 @@ button::after {
   height: 8rpx;
   border-radius: 50%;
   background: currentColor;
-  content: '';
-}
-
-.profile-icon {
-  position: relative;
-  box-sizing: border-box;
-  width: 19rpx;
-  height: 11rpx;
-  margin-top: 12rpx;
-  border: 2rpx solid currentColor;
-  border-bottom: 0;
-  border-radius: 11rpx 11rpx 0 0;
-}
-
-.profile-icon::before {
-  position: absolute;
-  top: -16rpx;
-  left: 2rpx;
-  box-sizing: border-box;
-  width: 11rpx;
-  height: 11rpx;
-  border: 2rpx solid currentColor;
-  border-radius: 50%;
   content: '';
 }
 </style>

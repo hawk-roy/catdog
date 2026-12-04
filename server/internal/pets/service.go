@@ -11,12 +11,15 @@ import (
 	"time"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/hawk-roy/catdog/server/internal/avatar"
 )
 
 var (
 	ErrInvalidRequest      = errors.New("invalid pet request")
 	ErrNotFound            = errors.New("device not found")
 	ErrPetNotFound         = errors.New("pet not found")
+	ErrAvatarNotFound      = errors.New("pet avatar not found")
 	ErrPetStillBound       = errors.New("pet still has a bound device")
 	ErrDeviceAlreadyBound  = errors.New("device already bound")
 	ErrIdempotencyConflict = errors.New("idempotency key already used for a different request")
@@ -68,7 +71,7 @@ type Create struct {
 	PetID          string
 	Name           string
 	AvatarURL      *string
-	Avatar         *AvatarImage
+	Avatar         *avatar.Image
 	BindingID      string
 	DeviceCodeHash *[sha256.Size]byte
 	IdempotencyKey string
@@ -79,7 +82,7 @@ type Store interface {
 	CheckDeviceClaim(ctx context.Context, userID string, codeHash [sha256.Size]byte) (Device, error)
 	CreatePet(ctx context.Context, userID string, data Create) (Pet, error)
 	ListPets(ctx context.Context, userID string) ([]HomePet, error)
-	PetAvatar(ctx context.Context, userID, petID string) (AvatarImage, error)
+	PetAvatar(ctx context.Context, userID, petID string) (avatar.Image, error)
 	BindDevice(ctx context.Context, userID, petID, bindingID string, codeHash [sha256.Size]byte) (Binding, error)
 	UnbindDevice(ctx context.Context, userID, petID string) error
 	HideFromHome(ctx context.Context, userID, petID string) error
@@ -124,7 +127,7 @@ func (s *Service) CreatePet(ctx context.Context, userID, key string, request Cre
 	}
 	if request.AvatarURL != nil {
 		if request.AvatarUpload != nil {
-			return Pet{}, ErrInvalidAvatar
+			return Pet{}, avatar.ErrInvalid
 		}
 		avatar := strings.TrimSpace(*request.AvatarURL)
 		if !validAvatarURL(avatar) {
@@ -148,12 +151,12 @@ func (s *Service) CreatePet(ctx context.Context, userID, key string, request Cre
 		data.BindingID = "b_" + rand.Text()
 	}
 	if request.AvatarUpload != nil {
-		avatar, err := prepareAvatar(request.AvatarUpload)
+		photo, err := avatar.Prepare(request.AvatarUpload)
 		if err != nil {
 			return Pet{}, err
 		}
 		avatarURL := "/v1/pets/" + data.PetID + "/avatar"
-		data.Avatar = &avatar
+		data.Avatar = &photo
 		data.AvatarURL = &avatarURL
 	}
 	if key != "" {
@@ -175,7 +178,7 @@ func (s *Service) ListPets(ctx context.Context, userID string) ([]HomePet, error
 	return s.store.ListPets(ctx, userID)
 }
 
-func (s *Service) PetAvatar(ctx context.Context, userID, petID string) (AvatarImage, error) {
+func (s *Service) PetAvatar(ctx context.Context, userID, petID string) (avatar.Image, error) {
 	return s.store.PetAvatar(ctx, userID, petID)
 }
 

@@ -27,6 +27,9 @@ var petAvatarsMigration string
 //go:embed migrations/005_device_binding_history.sql
 var deviceBindingHistoryMigration string
 
+//go:embed migrations/006_account_avatars.sql
+var accountAvatarsMigration string
+
 const (
 	schemaLock             int64 = 0x434154444f47
 	createMigrationHistory       = `CREATE TABLE IF NOT EXISTS schema_migrations (
@@ -74,6 +77,7 @@ func (s *Store) Migrate(ctx context.Context) error {
 			{3, petsMigration},
 			{4, petAvatarsMigration},
 			{5, deviceBindingHistoryMigration},
+			{6, accountAvatarsMigration},
 		}
 		for _, migration := range migrations {
 			var applied bool

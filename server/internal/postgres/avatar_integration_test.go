@@ -12,6 +12,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
+	"github.com/hawk-roy/catdog/server/internal/avatar"
 	"github.com/hawk-roy/catdog/server/internal/pets"
 )
 
@@ -63,7 +64,7 @@ func TestPostgresPrivatePetAvatar(t *testing.T) {
 	const fields = `{"name":"豆豆","avatarUrl":null}`
 	assertPetError(t, upload(fields, "invalid", []byte("not an image")), 400, "INVALID_AVATAR")
 	assertPetError(t, upload(fields, "empty", nil), 400, "INVALID_AVATAR")
-	assertPetError(t, upload(fields, "huge", make([]byte, pets.MaxAvatarBytes+1)), 413, "AVATAR_TOO_LARGE")
+	assertPetError(t, upload(fields, "huge", make([]byte, avatar.MaxBytes+1)), 413, "AVATAR_TOO_LARGE")
 	assertPetError(t, upload(`{"name":"豆豆","avatarUrl":"/static/pets/cat.png"}`, "conflicting", raw), 400, "INVALID_AVATAR")
 	assertPetError(t, upload(`{"name":"豆豆","binding":{"deviceCode":"display-serial"}}`, "failed-claim", raw), 404, "NOT_FOUND")
 	device, err := store.SeedDevice(ctx, "PT-avatar", "test")

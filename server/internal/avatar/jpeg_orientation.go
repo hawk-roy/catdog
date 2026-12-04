@@ -1,4 +1,4 @@
-package pets
+package avatar
 
 import (
 	"bytes"

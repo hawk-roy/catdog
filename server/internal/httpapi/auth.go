@@ -31,6 +31,8 @@ func registerAuth(mux *http.ServeMux, service *auth.Service, logger *slog.Logger
 	handler := authHandler{service: service, logger: logger}
 	mux.HandleFunc("POST /v1/auth/wechat", handler.login)
 	mux.HandleFunc("POST /v1/auth/logout", handler.logout)
+	mux.HandleFunc("POST /v1/account/profile", handler.withAccount(handler.updateProfile))
+	mux.HandleFunc("GET "+auth.AccountAvatarPath, handler.withAccount(handler.avatar))
 }
 
 func (h authHandler) login(w http.ResponseWriter, r *http.Request) {

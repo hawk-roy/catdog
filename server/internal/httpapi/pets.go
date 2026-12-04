@@ -10,6 +10,7 @@ import (
 	"net/http"
 
 	"github.com/hawk-roy/catdog/server/internal/auth"
+	"github.com/hawk-roy/catdog/server/internal/avatar"
 	"github.com/hawk-roy/catdog/server/internal/pets"
 )
 
@@ -161,9 +162,9 @@ func (h petsHandler) writeError(w http.ResponseWriter, requestID string, err err
 		writeUnauthenticated(w, requestID)
 	case errors.Is(err, pets.ErrInvalidRequest):
 		writeFailure(w, http.StatusBadRequest, "VALIDATION_ERROR", "Invalid pet or device request", requestID)
-	case errors.Is(err, pets.ErrInvalidAvatar):
+	case errors.Is(err, avatar.ErrInvalid):
 		writeFailure(w, http.StatusBadRequest, "INVALID_AVATAR", "Invalid pet avatar image", requestID)
-	case errors.Is(err, pets.ErrAvatarTooLarge):
+	case errors.Is(err, avatar.ErrTooLarge):
 		writeFailure(w, http.StatusRequestEntityTooLarge, "AVATAR_TOO_LARGE", "Pet avatar exceeds 4 MiB", requestID)
 	case errors.Is(err, pets.ErrAvatarNotFound):
 		writeFailure(w, http.StatusNotFound, "NOT_FOUND", "Pet avatar was not found", requestID)

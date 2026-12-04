@@ -1,4 +1,4 @@
-package pets
+package avatar
 
 import (
 	"bytes"
@@ -51,7 +51,7 @@ func TestPrepareAvatarAppliesJPEGOrientation(t *testing.T) {
 	for _, test := range tests {
 		t.Run(strconv.Itoa(int(test.value))+" "+test.name, func(t *testing.T) {
 			raw := jpegWithOrientation(original.Bytes(), test.order, test.offset, test.value)
-			avatar, err := prepareAvatar(raw)
+			avatar, err := Prepare(raw)
 			if err != nil || avatar.ContentType != "image/jpeg" || bytes.Contains(avatar.Data, []byte("Exif\x00\x00")) {
 				t.Fatalf("expected normalized JPEG without EXIF: %v", err)
 			}

@@ -20,6 +20,41 @@
       }
     },
     {
+      "path": "pages/profile/index",
+      "style": {
+        "navigationStyle": "custom",
+        "navigationBarTitleText": "我的"
+      }
+    },
+    {
+      "path": "pages/profile/edit",
+      "style": {
+        "navigationStyle": "custom",
+        "navigationBarTitleText": "编辑资料"
+      }
+    },
+    {
+      "path": "pages/profile/help",
+      "style": {
+        "navigationStyle": "custom",
+        "navigationBarTitleText": "帮助与建议"
+      }
+    },
+    {
+      "path": "pages/profile/about",
+      "style": {
+        "navigationStyle": "custom",
+        "navigationBarTitleText": "关于我们"
+      }
+    },
+    {
+      "path": "pages/profile/security",
+      "style": {
+        "navigationStyle": "custom",
+        "navigationBarTitleText": "账号安全"
+      }
+    },
+    {
       "path": "pages/pets/add",
       "style": {
         "navigationStyle": "custom"

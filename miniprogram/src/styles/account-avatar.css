@@ -1,0 +1,13 @@
+.account-avatar {
+  display: block;
+  box-sizing: border-box;
+  flex: 0 0 128rpx;
+  width: 128rpx;
+  height: 128rpx;
+  border-radius: 50%;
+  background: #f6dfd2;
+}
+
+.account-avatar.outlined {
+  border: 3rpx solid #fffdfc;
+}

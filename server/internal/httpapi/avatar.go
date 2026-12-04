@@ -4,13 +4,16 @@ import (
 	"bytes"
 	"errors"
 	"io"
+	"mime/multipart"
 	"net/http"
 	"strconv"
 
+	"github.com/hawk-roy/catdog/server/internal/avatar"
 	"github.com/hawk-roy/catdog/server/internal/pets"
 )
 
-const maxPetMultipartBody = pets.MaxAvatarBytes + maxPetsBody + (64 << 10)
+const maxMultipartOverhead = 64 << 10
+const maxPetMultipartBody = avatar.MaxBytes + maxPetsBody + maxMultipartOverhead
 
 func decodePetMultipart(w http.ResponseWriter, r *http.Request) (pets.CreateRequest, error) {
 	var request pets.CreateRequest
@@ -26,7 +29,7 @@ func decodePetMultipart(w http.ResponseWriter, r *http.Request) (pets.CreateRequ
 			break
 		}
 		if err != nil {
-			return request, multipartReadError(err)
+			return request, multipartReadError(err, pets.ErrInvalidRequest)
 		}
 		switch part.FormName() {
 		case "pet":
@@ -36,25 +39,19 @@ func decodePetMultipart(w http.ResponseWriter, r *http.Request) (pets.CreateRequ
 			petSeen = true
 			data, err := io.ReadAll(io.LimitReader(part, maxPetsBody+1))
 			if err != nil {
-				return request, multipartReadError(err)
+				return request, multipartReadError(err, pets.ErrInvalidRequest)
 			}
 			if len(data) > maxPetsBody || !decodeStrictJSON(bytes.NewReader(data), &request) {
 				return request, pets.ErrInvalidRequest
 			}
 		case "avatar":
-			if avatarSeen || part.FileName() == "" {
-				return request, pets.ErrInvalidAvatar
+			if avatarSeen {
+				return request, avatar.ErrInvalid
 			}
 			avatarSeen = true
-			data, err := io.ReadAll(io.LimitReader(part, pets.MaxAvatarBytes+1))
+			data, err := readAvatarPart(part, pets.ErrInvalidRequest)
 			if err != nil {
-				return request, multipartReadError(err)
-			}
-			if len(data) > pets.MaxAvatarBytes {
-				return request, pets.ErrAvatarTooLarge
-			}
-			if len(data) == 0 {
-				return request, pets.ErrInvalidAvatar
+				return request, err
 			}
 			request.AvatarUpload = data
 		default:
@@ -67,27 +64,48 @@ func decodePetMultipart(w http.ResponseWriter, r *http.Request) (pets.CreateRequ
 	return request, nil
 }
 
-func multipartReadError(err error) error {
+func readAvatarPart(part *multipart.Part, invalidRequest error) ([]byte, error) {
+	if part.FileName() == "" {
+		return nil, avatar.ErrInvalid
+	}
+	data, err := io.ReadAll(io.LimitReader(part, avatar.MaxBytes+1))
+	if err != nil {
+		return nil, multipartReadError(err, invalidRequest)
+	}
+	if len(data) > avatar.MaxBytes {
+		return nil, avatar.ErrTooLarge
+	}
+	if len(data) == 0 {
+		return nil, avatar.ErrInvalid
+	}
+	return data, nil
+}
+
+func multipartReadError(err, invalidRequest error) error {
 	var sizeError *http.MaxBytesError
 	if errors.As(err, &sizeError) {
-		return pets.ErrAvatarTooLarge
+		return avatar.ErrTooLarge
 	}
-	return pets.ErrInvalidRequest
+	return invalidRequest
 }
 
 func (h petsHandler) avatar(w http.ResponseWriter, r *http.Request, userID, requestID string) {
-	avatar, err := h.service.PetAvatar(r.Context(), userID, r.PathValue("petId"))
+	photo, err := h.service.PetAvatar(r.Context(), userID, r.PathValue("petId"))
 	if err != nil {
 		h.writeError(w, requestID, err)
 		return
 	}
-	w.Header().Set("Content-Type", avatar.ContentType)
-	w.Header().Set("Content-Length", strconv.Itoa(len(avatar.Data)))
+	writeAvatar(w, r, photo)
+}
+
+func writeAvatar(w http.ResponseWriter, r *http.Request, photo avatar.Image) {
+	w.Header().Set("Content-Type", photo.ContentType)
+	w.Header().Set("Content-Length", strconv.Itoa(len(photo.Data)))
 	w.Header().Set("Cache-Control", "private, no-store")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	if r.Method == http.MethodHead {
 		w.WriteHeader(http.StatusOK)
 		return
 	}
-	_, _ = w.Write(avatar.Data)
+	_, _ = w.Write(photo.Data)
 }

@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/hawk-roy/catdog/server/internal/avatar"
 	"github.com/hawk-roy/catdog/server/internal/pets"
 	"github.com/jackc/pgx/v5"
 )
@@ -84,18 +85,18 @@ func (s *Store) CreatePet(ctx context.Context, userID string, data pets.Create) 
 	return pet, nil
 }
 
-func (s *Store) PetAvatar(ctx context.Context, userID, petID string) (pets.AvatarImage, error) {
-	var avatar pets.AvatarImage
+func (s *Store) PetAvatar(ctx context.Context, userID, petID string) (avatar.Image, error) {
+	var photo avatar.Image
 	err := s.pool.QueryRow(ctx, `SELECT a.content_type, a.image_data
 		FROM pet_avatars a JOIN pets p ON p.pet_id = a.pet_id
-		WHERE p.pet_id = $1 AND p.owner_user_id = $2`, petID, userID).Scan(&avatar.ContentType, &avatar.Data)
+		WHERE p.pet_id = $1 AND p.owner_user_id = $2`, petID, userID).Scan(&photo.ContentType, &photo.Data)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return pets.AvatarImage{}, pets.ErrAvatarNotFound
+		return avatar.Image{}, pets.ErrAvatarNotFound
 	}
 	if err != nil {
-		return pets.AvatarImage{}, fmt.Errorf("read pet avatar: %w", err)
+		return avatar.Image{}, fmt.Errorf("read pet avatar: %w", err)
 	}
-	return avatar, nil
+	return photo, nil
 }
 
 func (s *Store) HideFromHome(ctx context.Context, userID, petID string) error {

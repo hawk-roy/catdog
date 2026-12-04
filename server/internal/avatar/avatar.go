@@ -1,4 +1,4 @@
-package pets
+package avatar
 
 import (
 	"bytes"
@@ -10,36 +10,35 @@ import (
 )
 
 const (
-	MaxAvatarBytes       = 4 << 20
+	MaxBytes             = 4 << 20
 	maxAvatarInputEdge   = 8192
 	maxAvatarInputPixels = 16_000_000
 	avatarOutputEdge     = 512
 )
 
 var (
-	ErrInvalidAvatar  = errors.New("invalid avatar image")
-	ErrAvatarTooLarge = errors.New("avatar image exceeds upload limit")
-	ErrAvatarNotFound = errors.New("pet avatar not found")
+	ErrInvalid  = errors.New("invalid avatar image")
+	ErrTooLarge = errors.New("avatar image exceeds upload limit")
 )
 
-type AvatarImage struct {
+type Image struct {
 	ContentType string
 	Data        []byte
 }
 
-func prepareAvatar(raw []byte) (AvatarImage, error) {
-	if len(raw) > MaxAvatarBytes {
-		return AvatarImage{}, ErrAvatarTooLarge
+func Prepare(raw []byte) (Image, error) {
+	if len(raw) > MaxBytes {
+		return Image{}, ErrTooLarge
 	}
 	config, format, err := image.DecodeConfig(bytes.NewReader(raw))
 	if err != nil || (format != "jpeg" && format != "png") ||
 		config.Width <= 0 || config.Height <= 0 || config.Width > maxAvatarInputEdge ||
 		config.Height > maxAvatarInputEdge || config.Width*config.Height > maxAvatarInputPixels {
-		return AvatarImage{}, ErrInvalidAvatar
+		return Image{}, ErrInvalid
 	}
 	source, decodedFormat, err := image.Decode(bytes.NewReader(raw))
 	if err != nil || decodedFormat != format || source.Bounds().Dx() != config.Width || source.Bounds().Dy() != config.Height {
-		return AvatarImage{}, ErrInvalidAvatar
+		return Image{}, ErrInvalid
 	}
 	var encoded bytes.Buffer
 	contentType := "image/png"
@@ -51,9 +50,9 @@ func prepareAvatar(raw []byte) (AvatarImage, error) {
 		err = png.Encode(&encoded, resizeAvatar(source))
 	}
 	if err != nil {
-		return AvatarImage{}, ErrInvalidAvatar
+		return Image{}, ErrInvalid
 	}
-	return AvatarImage{ContentType: contentType, Data: encoded.Bytes()}, nil
+	return Image{ContentType: contentType, Data: encoded.Bytes()}, nil
 }
 
 func resizeAvatar(source image.Image) image.Image {
