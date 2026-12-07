@@ -35,6 +35,7 @@ func NewWithTrackers(authService *auth.Service, petService *pets.Service, tracke
 	h := trackerHandler{service: trackerService, auth: authService, logger: logger, simToken: sha256.Sum256([]byte(simToken))}
 	mux.HandleFunc("GET /v1/devices/{deviceId}/telemetry", h.authenticated(h.telemetry))
 	mux.HandleFunc("POST /v1/devices/{deviceId}/commands", h.authenticated(h.command))
+	mux.HandleFunc("GET /v1/pets/{petId}/track-history", h.authenticated(h.trackHistory))
 	if simToken != "" {
 		mux.HandleFunc("GET /v1/dev/trackers/{identifier}/connect", h.connect)
 	}
@@ -57,6 +58,25 @@ func (h trackerHandler) authenticated(next func(http.ResponseWriter, *http.Reque
 
 func (h trackerHandler) telemetry(w http.ResponseWriter, r *http.Request, userID, requestID string) {
 	result, err := h.service.ReadTelemetry(r.Context(), userID, r.PathValue("deviceId"))
+	if err != nil {
+		h.writeError(w, requestID, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, result)
+}
+
+func (h trackerHandler) trackHistory(w http.ResponseWriter, r *http.Request, userID, requestID string) {
+	query, err := url.ParseQuery(r.URL.RawQuery)
+	dates := query["date"]
+	if err != nil || len(dates) != 1 {
+		h.writeError(w, requestID, tracker.ErrInvalid)
+		return
+	}
+	result, err := h.service.ReadTrackHistory(r.Context(), userID, r.PathValue("petId"), dates[0])
+	if errors.Is(err, tracker.ErrNotFound) {
+		writeFailure(w, http.StatusNotFound, "NOT_FOUND", "Pet was not found", requestID)
+		return
+	}
 	if err != nil {
 		h.writeError(w, requestID, err)
 		return

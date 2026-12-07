@@ -59,24 +59,34 @@ func (s *Store) ReadTrackerReport(ctx context.Context, userID, deviceID string) 
 }
 
 func (s *Store) SaveTrackerReport(ctx context.Context, deviceID string, report tracker.Report) error {
-	_, err := s.pool.Exec(ctx, `INSERT INTO tracker_latest_reports
-		(device_id, recorded_at, latitude, longitude, battery_pct, signal_bars, mode)
-		VALUES ($1, $2, $3, $4, $5, $6, $7)
-		ON CONFLICT (device_id) DO UPDATE SET
-			recorded_at = EXCLUDED.recorded_at,
-			received_at = EXCLUDED.received_at,
-			latitude = EXCLUDED.latitude,
-			longitude = EXCLUDED.longitude,
-			battery_pct = EXCLUDED.battery_pct,
-			signal_bars = EXCLUDED.signal_bars,
-			mode = EXCLUDED.mode
-		WHERE tracker_latest_reports.recorded_at < EXCLUDED.recorded_at OR EXISTS (
-			SELECT 1 FROM pet_device_bindings b
-			WHERE b.device_id = EXCLUDED.device_id AND b.valid_to IS NULL
-				AND tracker_latest_reports.received_at < b.valid_from
-				AND EXCLUDED.recorded_at >= b.valid_from
-				AND EXCLUDED.received_at >= b.valid_from
-		)`,
+	// Timeline insertion has its own duplicate check. A delayed fix can be a valid history point
+	// even when a newer fix already occupies the latest report slot.
+	_, err := s.pool.Exec(ctx, `WITH save_latest AS (
+			INSERT INTO tracker_latest_reports
+				(device_id, recorded_at, latitude, longitude, battery_pct, signal_bars, mode)
+			VALUES ($1, $2, $3, $4, $5, $6, $7)
+			ON CONFLICT (device_id) DO UPDATE SET
+				recorded_at = EXCLUDED.recorded_at,
+				received_at = EXCLUDED.received_at,
+				latitude = EXCLUDED.latitude,
+				longitude = EXCLUDED.longitude,
+				battery_pct = EXCLUDED.battery_pct,
+				signal_bars = EXCLUDED.signal_bars,
+				mode = EXCLUDED.mode
+			WHERE tracker_latest_reports.recorded_at < EXCLUDED.recorded_at OR EXISTS (
+				SELECT 1 FROM pet_device_bindings b
+				WHERE b.device_id = EXCLUDED.device_id AND b.valid_to IS NULL
+					AND tracker_latest_reports.received_at < b.valid_from
+					AND EXCLUDED.recorded_at >= b.valid_from
+					AND EXCLUDED.received_at >= b.valid_from
+			)
+		)
+		INSERT INTO tracker_history_points (binding_id, recorded_at, received_at, latitude, longitude)
+		SELECT b.binding_id, $2, statement_timestamp(), $3, $4
+		FROM pet_device_bindings b
+		WHERE b.device_id = $1 AND b.valid_to IS NULL
+			AND $2 >= b.valid_from AND statement_timestamp() >= b.valid_from
+		ON CONFLICT (binding_id, recorded_at) DO NOTHING`,
 		deviceID, report.RecordedAt, report.Latitude, report.Longitude, report.BatteryPct, report.SignalBars, report.Mode)
 	if err != nil {
 		return fmt.Errorf("save tracker report: %w", err)

@@ -39,6 +39,7 @@ type Store interface {
 	OwnsTracker(ctx context.Context, userID, deviceID string) (bool, error)
 	ReadTrackerReport(ctx context.Context, userID, deviceID string) (*Report, error)
 	SaveTrackerReport(ctx context.Context, deviceID string, report Report) error
+	ReadTrackHistory(ctx context.Context, userID, petID string, start, end time.Time, limit int) ([]TrackPoint, error)
 }
 
 type Position struct {

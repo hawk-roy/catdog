@@ -459,6 +459,12 @@ function focusOnPet() {
 
 function handleAction(action) {
   if (!actionsAvailable.value || !requireSession()) return
+  if (action === 'history') {
+    if (pet.value?.petId) {
+      uni.navigateTo({ url: `/pages/location/history?petId=${encodeURIComponent(pet.value.petId)}` })
+    }
+    return
+  }
   if (action === 'mode') {
     openModeSheet()
     return

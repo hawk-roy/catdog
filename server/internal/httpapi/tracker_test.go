@@ -249,3 +249,7 @@ func (s *trackerTestStore) SaveTrackerReport(_ context.Context, deviceID string,
 	s.saved <- struct{}{}
 	return nil
 }
+
+func (s *trackerTestStore) ReadTrackHistory(context.Context, string, string, time.Time, time.Time, int) ([]tracker.TrackPoint, error) {
+	return nil, tracker.ErrNotFound
+}

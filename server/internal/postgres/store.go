@@ -36,6 +36,9 @@ var trackerReportsMigration string
 //go:embed migrations/008_tracker_emergency_mode.sql
 var trackerEmergencyModeMigration string
 
+//go:embed migrations/009_tracker_history.sql
+var trackerHistoryMigration string
+
 const (
 	schemaLock             int64 = 0x434154444f47
 	createMigrationHistory       = `CREATE TABLE IF NOT EXISTS schema_migrations (
@@ -86,6 +89,7 @@ func (s *Store) Migrate(ctx context.Context) error {
 			{6, accountAvatarsMigration},
 			{7, trackerReportsMigration},
 			{8, trackerEmergencyModeMigration},
+			{9, trackerHistoryMigration},
 		}
 		for _, migration := range migrations {
 			var applied bool

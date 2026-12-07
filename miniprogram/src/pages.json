@@ -28,6 +28,14 @@
       }
     },
     {
+      "path": "pages/location/history",
+      "style": {
+        "navigationStyle": "custom",
+        "navigationBarTitleText": "历史轨迹",
+        "disableScroll": true
+      }
+    },
+    {
       "path": "pages/profile/index",
       "style": {
         "navigationStyle": "custom",
