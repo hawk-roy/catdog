@@ -1,4 +1,5 @@
 import { listPets } from './pets.js'
+import { request } from './request.js'
 import { getSession, goToLogin, requireSession } from './session.js'
 
 /**
@@ -7,6 +8,9 @@ import { getSession, goToLogin, requireSession } from './session.js'
  * @property {number | null} signalBars Signal bars (0–4).
  * @property {{ latitude: number, longitude: number, address: string | null, recordedAt: string | null } | null} position
  *   Last device fix in GCJ-02. recordedAt is an ISO 8601 timestamp.
+ * @property {'online' | 'offline' | 'shutdown' | null} status
+ * @property {'power-saving' | 'normal' | 'search' | 'emergency' | null} mode
+ * @property {number | null} modeProtocol
  */
 
 export const defaultTrackerViewport = Object.freeze({
@@ -14,6 +18,13 @@ export const defaultTrackerViewport = Object.freeze({
   longitude: 104.0668,
   scale: 12,
 })
+
+export const trackerModes = [
+  { id: 'power-saving', label: '省电', description: '耗电较低，延长续航', intervalLabel: '30 分钟/次', icon: 'leaf' },
+  { id: 'normal', label: '日常', description: '兼顾定位频率与续航', intervalLabel: '10 分钟/次', icon: 'clock' },
+  { id: 'search', label: '极速', description: '更频繁刷新，耗电较快', intervalLabel: '2 分钟/次', icon: 'bolt' },
+  { id: 'emergency', label: '紧急', description: '走失时快速定位，耗电最高', intervalLabel: '10 秒/次', icon: 'alarm', limited: true },
+]
 
 function lastViewedPetKey(userId) {
   return `catdog:last-viewed-pet:${userId}`
@@ -97,19 +108,24 @@ function currentPage() {
 }
 
 /**
- * Integration point for the authorized telemetry endpoint once it is available.
- * @param {{ deviceId: string, accessToken: string }} request
+ * @param {{ deviceId: string, accessToken: string }} tracker
  * @returns {Promise<TrackerSnapshot>}
  */
-export async function fetchTrackerSnapshot(request) {
-  // The endpoint is not connected yet. Keep unknown values distinct from zero.
-  return { batteryPct: null, signalBars: null, position: null }
+export function fetchTrackerSnapshot({ deviceId, accessToken }) {
+  return request('GET', `/v1/devices/${encodeURIComponent(deviceId)}/telemetry`, undefined, accessToken)
+}
+
+export function sendTrackerCommand({ deviceId, accessToken }, command) {
+  return request('POST', `/v1/devices/${encodeURIComponent(deviceId)}/commands`, command, accessToken)
 }
 
 export function normalizeTrackerSnapshot(snapshot) {
-  const { batteryPct, signalBars, position } = snapshot ?? {}
+  const { batteryPct, signalBars, position, status, mode, modeProtocol } = snapshot ?? {}
   const hasFix = isInRange(position?.latitude, -90, 90) && isInRange(position?.longitude, -180, 180)
   return {
+    status: ['online', 'offline', 'shutdown'].includes(status) ? status : null,
+    mode: trackerModes.some((item) => item.id === mode) ? mode : null,
+    modeProtocol: Number.isInteger(modeProtocol) && modeProtocol >= 0 ? modeProtocol : null,
     batteryPct: isInRange(batteryPct, 0, 100) ? Math.round(batteryPct) : null,
     signalBars: Number.isInteger(signalBars) && isInRange(signalBars, 0, 4) ? signalBars : null,
     position: hasFix ? {

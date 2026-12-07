@@ -63,14 +63,28 @@
   background: #f9e7dd;
 }
 
-.pet-name {
+.pet-details {
   flex: 1;
   min-width: 0;
+}
+
+.pet-name {
   overflow: hidden;
   font-size: 36rpx;
   font-weight: 750;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.tracker-state {
+  margin-top: 3rpx;
+  color: #826c61;
+  font-size: 22rpx;
+  line-height: 1.25;
+}
+
+.tracker-state.online {
+  color: #507d63;
 }
 
 .telemetry,
@@ -86,6 +100,7 @@
   color: #507d63;
 }
 
+.telemetry.inactive,
 .battery-status.unknown {
   color: #826c61;
 }

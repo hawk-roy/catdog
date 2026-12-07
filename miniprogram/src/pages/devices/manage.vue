@@ -21,24 +21,30 @@
             <view class="tracker"><view class="paw" /></view>
           </view>
           <text class="summary-title">宠物定位器</text>
-          <view class="status" :class="{ online: pet.device?.connectionStatus === 'online' }">
+          <view class="status" :class="trackerSummary?.connectionStatus">
             <view class="status-dot" aria-hidden="true" />
-            <text>{{ statusLabels[pet.device?.connectionStatus] || '状态未知' }}</text>
+            <text>{{ statusLabels[trackerSummary?.connectionStatus] || '状态未知' }}</text>
           </view>
         </view>
         <view class="stats">
           <view class="stat">
-            <text class="stat-label">电量</text>
+            <text class="stat-label">{{ lastKnownBattery ? '上次电量' : '电量' }}</text>
             <view class="battery-reading">
-              <view v-if="pet.device?.batteryPct != null" class="battery-icon" aria-hidden="true">
-                <view class="battery-fill" :style="{ width: `${pet.device.batteryPct}%` }" />
+              <view
+                v-if="batteryPct !== null"
+                class="battery-icon"
+                :class="{ muted: lastKnownBattery }"
+                role="img"
+                :aria-label="`电量 ${batteryPct}%`"
+              >
+                <view class="battery-fill" :style="{ width: `${batteryPct}%` }" />
               </view>
-              <text class="battery-value">{{ batteryLabel(pet.device) }}</text>
+              <text v-else class="battery-value">未知</text>
             </view>
           </view>
           <view class="stat last-online">
             <text class="stat-label">最后在线</text>
-            <text class="date-value">{{ lastSeenLabel(pet.device?.lastSeenAt) }}</text>
+            <text class="date-value">{{ lastSeenLabel(trackerSummary?.lastSeenAt) }}</text>
           </view>
         </view>
       </view>
@@ -81,9 +87,10 @@
 </template>
 
 <script setup>
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 import { onLoad, onShow, onUnload } from '@dcloudio/uni-app'
 import { useCapsuleLayout } from '../../composables/useCapsuleLayout.js'
+import { useTrackerSummaries } from '../../composables/useTrackerSummaries.js'
 import { isLocalWeChatDevelopment } from '../../config.js'
 import { findPet, unbindPetDevice } from '../../services/pets.js'
 import { goToLogin, requireSession } from '../../services/session.js'
@@ -92,7 +99,7 @@ const { top: headerTop, height: headerHeight } = useCapsuleLayout()
 const pet = ref(null)
 const loadState = ref('loading')
 const busy = ref(false)
-const statusLabels = { online: '在线', offline: '离线' }
+const statusLabels = { online: '在线', offline: '离线', shutdown: '已关机' }
 const loadMessages = {
   loading: '正在加载设备信息',
   error: '设备信息加载失败',
@@ -101,6 +108,15 @@ const loadMessages = {
 let petId = ''
 let active = true
 let loadSequence = 0
+
+const trackerId = computed(() => pet.value?.binding?.deviceId)
+const { summaryFor } = useTrackerSummaries({
+  deviceIds: () => loadState.value === 'ready' && trackerId.value ? [trackerId.value] : [],
+  onUnauthenticated: goToLogin,
+})
+const trackerSummary = computed(() => trackerId.value ? summaryFor(trackerId.value) : undefined)
+const batteryPct = computed(() => trackerSummary.value?.batteryPct ?? null)
+const lastKnownBattery = computed(() => batteryPct.value !== null && ['offline', 'shutdown'].includes(trackerSummary.value?.connectionStatus))
 
 onLoad((options) => {
   petId = options?.petId || ''
@@ -139,10 +155,6 @@ async function loadPet() {
       loadState.value = 'error'
     }
   }
-}
-
-function batteryLabel(device) {
-  return device?.batteryPct == null ? '未知' : `${device.batteryPct}%`
 }
 
 function lastSeenLabel(raw) {
@@ -264,6 +276,10 @@ function goBack() {
   min-width: 0;
 }
 
+.stat:first-child {
+  flex: 0 0 34%;
+}
+
 .stat-label {
   color: #785f51;
   font-size: 23rpx;
@@ -272,7 +288,7 @@ function goBack() {
 .battery-reading {
   display: flex;
   align-items: center;
-  gap: 14rpx;
+  min-height: 36rpx;
 }
 
 .battery-icon {
@@ -297,6 +313,10 @@ function goBack() {
   content: '';
 }
 
+.battery-icon.muted {
+  color: #897565;
+}
+
 .battery-fill {
   height: 100%;
   border-radius: 2rpx;
@@ -312,6 +332,7 @@ function goBack() {
 
 .date-value {
   font-size: 29rpx;
+  overflow-wrap: anywhere;
 }
 
 .last-online {

@@ -17,6 +17,7 @@ import (
 	"github.com/hawk-roy/catdog/server/internal/httpapi"
 	"github.com/hawk-roy/catdog/server/internal/pets"
 	"github.com/hawk-roy/catdog/server/internal/postgres"
+	"github.com/hawk-roy/catdog/server/internal/tracker"
 	"github.com/hawk-roy/catdog/server/internal/wechat"
 )
 
@@ -49,6 +50,11 @@ func run(ctx context.Context, logger *slog.Logger) error {
 	}
 	agreementVersion := envOr("CATDOG_AGREEMENT_VERSION", "v1")
 	privacyVersion := envOr("CATDOG_PRIVACY_VERSION", "v1")
+	listenAddr := envOr("CATDOG_LISTEN_ADDR", "127.0.0.1:8080")
+	simToken := strings.TrimSpace(os.Getenv("CATDOG_SIM_TOKEN"))
+	if simToken != "" && len(simToken) < 16 {
+		return errors.New("CATDOG_SIM_TOKEN must be at least 16 characters")
+	}
 
 	startup, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
@@ -63,9 +69,11 @@ func run(ctx context.Context, logger *slog.Logger) error {
 	cancel()
 
 	service := auth.New(store, wechat.New(appID, appSecret), appID, agreementVersion, privacyVersion)
+	trackerService := tracker.New(store)
+	defer trackerService.Close()
 	server := &http.Server{
-		Addr:              envOr("CATDOG_LISTEN_ADDR", "127.0.0.1:8080"),
-		Handler:           httpapi.NewWithPets(service, pets.New(store), logger),
+		Addr:              listenAddr,
+		Handler:           httpapi.NewWithTrackers(service, pets.New(store), trackerService, simToken, logger),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       10 * time.Second,
 		WriteTimeout:      25 * time.Second,
@@ -74,6 +82,10 @@ func run(ctx context.Context, logger *slog.Logger) error {
 	listener, err := net.Listen("tcp", server.Addr)
 	if err != nil {
 		return err
+	}
+	if simToken != "" && !listener.Addr().(*net.TCPAddr).IP.IsLoopback() {
+		listener.Close()
+		return errors.New("CATDOG_SIM_TOKEN requires a loopback listen address")
 	}
 	logger.Info("CATDOG listening", "address", listener.Addr().String())
 	serverErr := make(chan error, 1)
@@ -84,6 +96,7 @@ func run(ctx context.Context, logger *slog.Logger) error {
 	case err := <-serverErr:
 		return err
 	case <-ctx.Done():
+		trackerService.Close()
 		shutdown, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
 		return server.Shutdown(shutdown)

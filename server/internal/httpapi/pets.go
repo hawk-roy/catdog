@@ -23,6 +23,10 @@ type petsHandler struct {
 }
 
 func NewWithPets(authService *auth.Service, petService *pets.Service, logger *slog.Logger) http.Handler {
+	return newPetsMux(authService, petService, logger)
+}
+
+func newPetsMux(authService *auth.Service, petService *pets.Service, logger *slog.Logger) *http.ServeMux {
 	mux := http.NewServeMux()
 	registerAuth(mux, authService, logger)
 	handler := petsHandler{service: petService, auth: authService, logger: logger}

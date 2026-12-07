@@ -70,4 +70,25 @@ $testTracker.deviceCode | Set-Clipboard
 
 底部「定位」标签优先显示当前账号上次从首页主动查看的已绑定宠物。没有可用的查看记录时，在当前页提示从首页选择宠物；没有已绑定的定位器时，在当前页提示添加或绑定。
 
-真实数据接入 `miniprogram/src/services/location.js` 的 `fetchTrackerSnapshot({ deviceId, accessToken })`。以当前宠物的绑定设备为单位返回电量百分比 `batteryPct`、信号格数 `signalBars`（0–4）和最新定位 `position`。缺失值用 `null`。定位包含 GCJ-02 的 `latitude`、`longitude`，以及可缺省的 `address` 和 ISO 8601 格式的 `recordedAt`。
+定位页打开时从 Go 服务轮询当前设备的在线状态、电量、信号、定位模式和最近一次位置。生产地图使用 GCJ-02 经纬度。设备断开或关机后，定位页仍显示最近一次位置和上报时间。底部展示接口返回的地址。本机使用内置模拟路线时可以显示对应的演示地址。
+
+### Windows 定位器模拟器
+
+1. 在原先运行 Go 的 PowerShell 按 `Ctrl+C`。保留已有的数据库和微信环境变量，生成一个本机联调令牌，然后重启 Go。模拟器入口启用时，Go 仅监听本机回环地址。
+
+   ```powershell
+   $env:CATDOG_SIM_TOKEN = [Guid]::NewGuid().ToString('N')
+   $env:CATDOG_SIM_TOKEN | Set-Clipboard
+   go run ./cmd/catdog
+   ```
+
+2. 在另一个 PowerShell 终端，从仓库根目录启动模拟器。需要 Windows 和 .NET 9 SDK。保持地址为 `http://127.0.0.1:8080`，先粘贴第 1 步复制的模拟器令牌。
+
+   ```powershell
+   dotnet run --project .\simulator\Catdog.TrackerSimulator.csproj
+   ```
+
+3. 在微信开发者工具里编译小程序并登录。可以使用首页已有的绑定设备。在宠物卡片点「管理设备」，将设备编号复制到模拟器，再点「开机」。要使用新设备时，按首次绑定小节登记并绑定。
+4. 在首页对同一只宠物点「查看位置」。地图标记、电量和信号会随模拟上报更新。点「声音寻宠」可让电脑播放提示音。打开「定位模式」，选好模式后点「确认使用」。省电、日常、极速分别每 30、10、2 分钟上报一次。紧急模式每 10 秒上报一次，持续 5 分钟后恢复之前的模式。点「远程关机」并确认后，模拟器停止上报并断开。再次使用时，在模拟器窗口手动点「开机」。
+
+模拟器通过本机 WebSocket 发送 WGS-84 十进制度坐标。PostgreSQL 保存最新的原始定位点，Go 返回定位时将坐标转换一次供腾讯地图显示。发声、切换模式和关机都要收到对应设备的回执才能确认，离线时指令不会排队。

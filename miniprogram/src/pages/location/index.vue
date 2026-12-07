@@ -1,10 +1,12 @@
 <template>
   <view class="location-page">
-    <view class="map-stage">
+    <view id="tracker-map-stage" class="map-stage">
       <!-- #ifdef MP-WEIXIN -->
       <map
+        v-if="mapStyle"
         id="tracker-map"
         class="tracker-map"
+        :style="mapStyle"
         :latitude="viewport.latitude"
         :longitude="viewport.longitude"
         :scale="viewport.scale"
@@ -59,9 +61,12 @@
         </button>
 
         <view class="identity">
-          <image class="pet-avatar" :src="petAvatar" mode="aspectFill" aria-hidden="true" @error="petAvatar = defaultPetAvatar" />
-          <text class="pet-name">{{ pet?.name || '宠物定位' }}</text>
-          <view class="telemetry">
+          <image class="pet-avatar" :src="petAvatar" mode="aspectFill" aria-hidden="true" @error="resetPetAvatar" />
+          <view class="pet-details">
+            <view class="pet-name">{{ pet?.name || '宠物定位' }}</view>
+            <view v-if="trackerState" class="tracker-state" :class="{ online: trackerOnline }">{{ trackerState }}</view>
+          </view>
+          <view class="telemetry" :class="{ inactive: !trackerOnline }">
             <view class="battery-status" :class="{ unknown: battery === null }" :aria-label="batteryLabel">
               <view class="battery-icon" aria-hidden="true">
                 <view v-if="battery !== null" class="battery-fill" :style="{ width: battery + '%' }" />
@@ -102,6 +107,7 @@
               :key="action.id"
               class="primary-action"
               :class="{ accent: action.id === 'navigate' }"
+              :disabled="commandPending && (action.id === 'sound' || action.id === 'mode')"
               @tap="handleAction(action.id)"
             >
               <text class="action-icon" :class="`icon-${action.id}`" aria-hidden="true">{{ action.icon }}</text>
@@ -109,7 +115,13 @@
             </button>
           </view>
           <view class="quick-actions">
-            <button v-for="action in quickActions" :key="action.id" class="quick-action" @tap="handleAction(action.id)">
+            <button
+              v-for="action in quickActions"
+              :key="action.id"
+              class="quick-action"
+              :disabled="commandPending && action.id === 'shutdown'"
+              @tap="handleAction(action.id)"
+            >
               <text class="action-icon" aria-hidden="true">{{ action.icon }}</text>
               <text>{{ action.label }}</text>
             </button>
@@ -131,27 +143,61 @@
         <text>{{ tab.label }}</text>
       </button>
     </view>
+
+  </view>
+
+  <view v-if="modeSheetVisible" class="mode-layer">
+    <TrackingModeSheet
+      :visible="true"
+      :modes="trackerModes"
+      :pet-name="pet?.name || ''"
+      :selected-mode="selectedMode"
+      :pending="commandPending"
+      @select="selectedMode = $event"
+      @confirm="confirmMode"
+      @close="closeModeSheet"
+    />
   </view>
 </template>
 
 <script setup>
-import { computed, ref } from 'vue'
-import { onLoad, onShow, onUnload } from '@dcloudio/uni-app'
+import { computed, ref, watch } from 'vue'
+import { onHide, onLoad, onReady, onResize, onShow, onUnload } from '@dcloudio/uni-app'
+import TrackingModeSheet from '../../components/TrackingModeSheet.vue'
 import { useCapsuleLayout } from '../../composables/useCapsuleLayout.js'
 import { useLocationSheet } from '../../composables/useLocationSheet.js'
-import { defaultTrackerViewport, fetchTrackerSnapshot, getLastViewedPet, normalizeTrackerSnapshot, showChoosePet, showNoTrackers } from '../../services/location.js'
+import { isLocalWeChatDevelopment } from '../../config.js'
+import {
+  defaultTrackerViewport, fetchTrackerSnapshot, getLastViewedPet, normalizeTrackerSnapshot, sendTrackerCommand,
+  showChoosePet, showNoTrackers, trackerModes,
+} from '../../services/location.js'
+import { demoTrackerAddress } from '../../services/demoTrackerAddress.js'
 import { avatarSource, defaultPetAvatar, downloadPetAvatar, listPets } from '../../services/pets.js'
 import { getSession, goToLogin, requireSession } from '../../services/session.js'
+import { createTrackerMarkerRenderer } from '../../services/trackerMarker.js'
 
+const fallbackMarker = '/static/pets/tracker-marker.png'
+const markerRenderer = createTrackerMarkerRenderer()
 const { top: headerTop, height: headerHeight } = useCapsuleLayout()
 const { actionsHeight, progress, dragging, actionsAvailable, startDrag, moveDrag, endDrag, cancelDrag, toggleActions } = useLocationSheet()
 const pet = ref(null)
 const petAvatar = ref(defaultPetAvatar)
+const markerIcon = ref('')
+const mapStyle = ref('')
 const snapshot = ref(normalizeTrackerSnapshot(null))
 const loadState = ref('loading')
 const showTraffic = ref(false)
+const commandPending = ref(false)
+const modeSheetVisible = ref(false)
+const selectedMode = ref('normal')
 let petId = ''
+let pageVisible = false
 let sequence = 0
+let tracker = null
+let pollTimer
+let mapMeasureTimer
+let activeRead = null
+let snapshotRevision = 0
 
 const primaryActions = [
   { id: 'navigate', label: '导航寻宠', icon: '➤' },
@@ -161,7 +207,7 @@ const primaryActions = [
 const quickActions = [
   { id: 'history', label: '历史轨迹', icon: '↝' },
   { id: 'fence', label: '电子围栏', icon: '◎' },
-  { id: 'power', label: '远程开机', icon: '⏻' },
+  { id: 'shutdown', label: '远程关机', icon: '⏻' },
   { id: 'share', label: '分享位置', icon: '↗' },
 ]
 const navigationTabs = [
@@ -169,11 +215,29 @@ const navigationTabs = [
   { id: 'location', label: '定位' },
   { id: 'profile', label: '我的' },
 ]
+const commandErrors = {
+  DEVICE_OFFLINE: '定位器已离线，请开机后重试',
+  DEVICE_BUSY: '定位器正在处理上一条指令，请稍后重试',
+  DEVICE_UPDATE_REQUIRED: '请先换用支持四档模式的定位器',
+  COMMAND_REJECTED: '定位器拒绝了指令',
+  COMMAND_TIMEOUT: '设备未确认，执行结果未知',
+  NETWORK_ERROR: '连接中断，执行结果未知',
+  NOT_FOUND: '定位器已解绑或不存在',
+  VALIDATION_ERROR: '指令无效，请重试',
+}
 
 const battery = computed(() => snapshot.value.batteryPct)
 const signal = computed(() => snapshot.value.signalBars)
 const batteryLabel = computed(() => battery.value === null ? '电量未知' : `电量 ${battery.value}%`)
 const signalLabel = computed(() => signal.value === null ? '信号未知' : `信号 ${signal.value} 格`)
+const trackerOnline = computed(() => snapshot.value.status === 'online' && loadState.value !== 'error')
+const trackerState = computed(() => {
+  const { status, mode, modeProtocol } = snapshot.value
+  if (status && loadState.value === 'error') return '状态暂不可用'
+  const state = { online: '在线', offline: '离线', shutdown: '已关机' }[status]
+  const label = modeProtocol >= 2 ? trackerModes.find((item) => item.id === mode)?.label : null
+  return state && label ? `${state} · ${label}模式` : state || ''
+})
 
 const latestPosition = computed(() => snapshot.value.position)
 const viewport = computed(() => {
@@ -182,48 +246,103 @@ const viewport = computed(() => {
 })
 const markers = computed(() => {
   const fix = latestPosition.value
-  return fix ? [{
+  return fix && markerIcon.value ? [{
     id: 1,
     latitude: fix.latitude,
     longitude: fix.longitude,
-    iconPath: petAvatar.value.startsWith('/static/') ? petAvatar.value : defaultPetAvatar,
-    width: 42,
+    iconPath: markerIcon.value,
+    width: 36,
     height: 42,
-    anchor: { x: 0.5, y: 0.5 },
+    anchor: { x: 0.5, y: 1 },
   }] : []
 })
-const latestAddress = computed(() => {
+const resolvedAddress = computed(() => {
   const fix = latestPosition.value
-  if (!fix) return {
+  return fix ? fix.address || demoTrackerAddress(fix) : ''
+})
+const latestAddress = computed(() => {
+  if (!latestPosition.value) return {
     loading: '正在读取定位器',
     error: '暂时无法读取定位',
   }[loadState.value] || '暂无定位数据'
-  return fix.address || `${fix.latitude.toFixed(5)}, ${fix.longitude.toFixed(5)}`
+  return resolvedAddress.value || '暂无详细地址'
 })
 const updatedAt = computed(() => formatFixTime(latestPosition.value?.recordedAt))
 
 onLoad((options) => { petId = options?.petId || '' })
-onShow(loadTracker)
-onUnload(() => { sequence++ })
+onShow(() => {
+  pageVisible = true
+  scheduleMapMeasure()
+  loadTracker()
+})
+onReady(measureMap)
+onResize(scheduleMapMeasure)
+onHide(stopPolling)
+onUnload(() => {
+  stopPolling()
+  markerRenderer.dispose()
+})
+
+function stopPolling() {
+  pageVisible = false
+  modeSheetVisible.value = false
+  sequence++
+  clearTimeout(pollTimer)
+  clearTimeout(mapMeasureTimer)
+}
+
+// The map needs a concrete viewport after the drawer has finished changing height.
+watch([progress, dragging, latestAddress, trackerState], scheduleMapMeasure)
+
+function scheduleMapMeasure() {
+  clearTimeout(mapMeasureTimer)
+  if (pageVisible && !dragging.value) mapMeasureTimer = setTimeout(measureMap, 220)
+}
+
+function measureMap() {
+  // #ifdef MP-WEIXIN
+  if (!pageVisible) return
+  uni.createSelectorQuery().select('#tracker-map-stage').boundingClientRect((rect) => {
+    if (pageVisible && rect?.width > 0 && rect.height > 0) {
+      mapStyle.value = `width:${Math.round(rect.width)}px;height:${Math.round(rect.height)}px`
+    }
+  }).exec()
+  // #endif
+}
+
+function clearTracker() {
+  tracker = null
+  modeSheetVisible.value = false
+  pet.value = null
+  petAvatar.value = defaultPetAvatar
+  markerIcon.value = ''
+  snapshot.value = normalizeTrackerSnapshot(null)
+}
+
+function resetPetAvatar() {
+  petAvatar.value = defaultPetAvatar
+  markerIcon.value = fallbackMarker
+}
 
 async function loadTracker() {
+  if (!pageVisible) return
   const session = requireSession()
+  if (tracker?.session !== session) clearTracker()
   if (!session) return
 
   const request = ++sequence
-  pet.value = null
-  petAvatar.value = defaultPetAvatar
-  snapshot.value = normalizeTrackerSnapshot(null)
+  clearTimeout(pollTimer)
   loadState.value = 'loading'
 
   try {
     const pets = await listPets(session.accessToken)
-    if (!isCurrentRequest(request, session)) return
+    if (!checkCurrentRequest(request, session)) return
 
     const boundPets = pets.filter((item) => item.binding?.deviceId)
     const selectedId = petId || getLastViewedPet(session.user.userId)
     const selectedPet = boundPets.find((item) => item.petId === selectedId)
     if (!selectedPet) {
+      clearTracker()
       const showPrompt = boundPets.length ? showChoosePet : showNoTrackers
       uni.navigateBack({
         success: showPrompt,
@@ -232,41 +351,89 @@ async function loadTracker() {
       return
     }
 
+    const deviceId = selectedPet.binding.deviceId
+    if (tracker?.deviceId !== deviceId || pet.value?.petId !== selectedPet.petId) clearTracker()
+    tracker = { sequence: request, session, deviceId, accessToken: session.accessToken }
     pet.value = selectedPet
     loadPetAvatar(selectedPet, session, request)
-    const result = await fetchTrackerSnapshot({
-      deviceId: selectedPet.binding.deviceId,
-      accessToken: session.accessToken,
-    })
-    if (!isCurrentRequest(request, session)) return
-    snapshot.value = normalizeTrackerSnapshot(result)
-    loadState.value = 'ready'
+    await pollTracker(tracker)
   } catch (failure) {
-    if (!isCurrentRequest(request, session)) return
-    if (failure?.code === 'UNAUTHENTICATED') {
-      goToLogin()
-    } else {
-      loadState.value = 'error'
-    }
+    if (!checkCurrentRequest(request, session)) return
+    handleReadFailure(failure)
   }
 }
 
-function isCurrentRequest(request, session) {
-  return request === sequence && getSession() === session
+function checkCurrentRequest(request, session) {
+  if (!pageVisible || request !== sequence) return false
+  const currentSession = getSession()
+  if (currentSession === session) return true
+
+  clearTracker()
+  if (currentSession) loadTracker()
+  else goToLogin()
+  return false
+}
+
+function checkCurrentTracker(current) {
+  return current && current === tracker && checkCurrentRequest(current.sequence, current.session)
+}
+
+async function pollTracker(current) {
+  if (activeRead) await activeRead
+  if (!checkCurrentTracker(current)) return
+
+  const read = readTracker(current, snapshotRevision)
+  activeRead = read
+  await read
+  if (activeRead === read) activeRead = null
+  if (checkCurrentTracker(current)) pollTimer = setTimeout(() => pollTracker(current), 3000)
+}
+
+async function readTracker(current, revision) {
+  try {
+    const result = await fetchTrackerSnapshot(current)
+    if (!checkCurrentTracker(current) || revision !== snapshotRevision) return
+    const next = normalizeTrackerSnapshot(result)
+    if (!next.position && (next.status === 'offline' || next.status === 'shutdown')) {
+      next.position = snapshot.value.position
+    }
+    snapshot.value = next
+    loadState.value = 'ready'
+  } catch (failure) {
+    if (checkCurrentTracker(current)) handleReadFailure(failure)
+  }
+}
+
+function handleReadFailure(failure) {
+  if (failure?.code === 'UNAUTHENTICATED') {
+    clearTracker()
+    goToLogin()
+  } else {
+    loadState.value = 'error'
+  }
 }
 
 async function loadPetAvatar(selectedPet, session, request) {
   const url = selectedPet.avatarUrl
-  if (url !== `/v1/pets/${selectedPet.petId}/avatar`) {
-    petAvatar.value = avatarSource(url) || defaultPetAvatar
+  let path = avatarSource(url) || defaultPetAvatar
+  if (url === `/v1/pets/${selectedPet.petId}/avatar`) {
+    try {
+      path = await downloadPetAvatar(selectedPet.petId, session.accessToken)
+    } catch {
+      // Retain the bundled avatar when the uploaded photo is unavailable.
+    }
+  }
+
+  if (!checkCurrentRequest(request, session)) return
+  petAvatar.value = path
+  if (path === defaultPetAvatar) {
+    markerIcon.value = fallbackMarker
     return
   }
 
-  try {
-    const path = await downloadPetAvatar(selectedPet.petId, session.accessToken)
-    if (isCurrentRequest(request, session)) petAvatar.value = path
-  } catch {
-    // The default avatar remains visible if the photo cannot be downloaded.
+  const icon = await markerRenderer.render(path)
+  if (petAvatar.value === path && checkCurrentRequest(request, session)) {
+    markerIcon.value = icon || fallbackMarker
   }
 }
 
@@ -284,6 +451,7 @@ function focusOnPet() {
     uni.showToast({ title: '暂无定位数据', icon: 'none' })
     return
   }
+  if (!mapStyle.value) return
   uni.createMapContext('tracker-map').includePoints({
     points: [{ latitude: fix.latitude, longitude: fix.longitude }],
   })
@@ -291,6 +459,14 @@ function focusOnPet() {
 
 function handleAction(action) {
   if (!actionsAvailable.value || !requireSession()) return
+  if (action === 'mode') {
+    openModeSheet()
+    return
+  }
+  if (action === 'sound' || action === 'shutdown') {
+    controlTracker({ action })
+    return
+  }
   if (action !== 'navigate') {
     uni.showToast({ title: '该功能待接入', icon: 'none' })
     return
@@ -305,10 +481,100 @@ function handleAction(action) {
     latitude: fix.latitude,
     longitude: fix.longitude,
     name: pet.value?.name || '宠物位置',
-    address: fix.address,
+    address: resolvedAddress.value,
     scale: 17,
     fail: () => uni.showToast({ title: '暂时无法打开地图', icon: 'none' }),
   })
+}
+
+function openModeSheet() {
+  if (commandPending.value) return
+  if (!checkCurrentTracker(tracker)) {
+    uni.showToast({ title: '暂时无法连接定位器，请重试', icon: 'none' })
+    return
+  }
+  const { mode, modeProtocol } = snapshot.value
+  selectedMode.value = modeProtocol >= 2 && mode ? mode : 'normal'
+  modeSheetVisible.value = true
+}
+
+function closeModeSheet() {
+  if (!commandPending.value) modeSheetVisible.value = false
+}
+
+async function confirmMode() {
+  if (!modeSheetVisible.value) return
+  const { status, modeProtocol } = snapshot.value
+  if (!status) {
+    uni.showToast({ title: '正在读取定位器，请稍后重试', icon: 'none' })
+    return
+  }
+  if (modeProtocol === null) {
+    const title = isLocalWeChatDevelopment() ? '请先重启新版 Go 服务' : '定位服务需更新后才能切换模式'
+    uni.showToast({ title, icon: 'none' })
+    return
+  }
+  if (status === 'online' && modeProtocol === 1) {
+    const title = isLocalWeChatDevelopment() ? '请关闭旧模拟器，打开新版' : commandErrors.DEVICE_UPDATE_REQUIRED
+    uni.showToast({ title, icon: 'none' })
+    return
+  }
+  if (await controlTracker({ action: 'set-mode', mode: selectedMode.value })) closeModeSheet()
+}
+
+async function confirmShutdown() {
+  try {
+    const { confirm } = await uni.showModal({
+      title: '远程关机',
+      content: '定位器关机后将停止上报。需要按设备上的开机键才能恢复运行。',
+      confirmText: '关机',
+      confirmColor: '#b64b2a',
+    })
+    return confirm
+  } catch {
+    return false
+  }
+}
+
+async function controlTracker(command) {
+  if (commandPending.value) return false
+  const current = tracker
+  if (!checkCurrentTracker(current)) {
+    uni.showToast({ title: '暂时无法连接定位器，请重试', icon: 'none' })
+    return false
+  }
+
+  commandPending.value = true
+  try {
+    if (command.action === 'shutdown' && !await confirmShutdown()) return false
+    if (!checkCurrentTracker(current)) return false
+    const result = await sendTrackerCommand(current, command)
+    if (!checkCurrentTracker(current)) return false
+    if (result?.status !== 'acknowledged') throw { code: 'COMMAND_TIMEOUT' }
+
+    if (command.action === 'set-mode' || command.action === 'shutdown') {
+      snapshotRevision++
+      snapshot.value = {
+        ...snapshot.value,
+        status: command.action === 'shutdown' ? 'shutdown' : snapshot.value.status,
+        mode: command.mode ?? snapshot.value.mode,
+      }
+    }
+    const titles = { sound: '定位器已开始响铃', 'set-mode': '定位模式已切换', shutdown: '定位器已关机' }
+    uni.showToast({ title: titles[command.action], icon: 'none' })
+    return true
+  } catch (failure) {
+    if (!checkCurrentTracker(current)) return false
+    if (failure?.code === 'UNAUTHENTICATED') {
+      clearTracker()
+      goToLogin()
+      return false
+    }
+    uni.showToast({ title: commandErrors[failure?.code] ?? '暂时无法确认指令执行结果', icon: 'none' })
+    return false
+  } finally {
+    commandPending.value = false
+  }
 }
 
 function goBack() {
@@ -343,7 +609,8 @@ function selectTab(tab) {
 
 .map-stage {
   position: relative;
-  flex: 1;
+  order: 0;
+  flex: 1 1 0;
   min-height: 0;
   overflow: hidden;
   background: #f3ede4;
@@ -353,8 +620,7 @@ function selectTab(tab) {
   position: absolute;
   top: 0;
   left: 0;
-  width: 750rpx;
-  height: 100%;
+  display: block;
 }
 
 .map-unavailable {
@@ -366,7 +632,10 @@ function selectTab(tab) {
 }
 
 .map-header {
-  position: relative;
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: 0;
   padding-top: env(safe-area-inset-top);
   pointer-events: none;
 }
@@ -526,9 +795,23 @@ function selectTab(tab) {
   transform: translateX(-50%);
 }
 
+.location-sheet {
+  order: 1;
+}
+
 .navigation.location-nav {
   position: relative;
+  order: 2;
   flex-shrink: 0;
+}
+
+.mode-layer {
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 30;
 }
 
 </style>

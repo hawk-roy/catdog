@@ -22,7 +22,7 @@
     </view>
 
     <view v-else class="pet-list">
-      <view v-for="pet in pets" :key="pet.petId" class="pet-card" :class="{ 'unbound-card': !pet.binding }">
+      <view v-for="{ pet, tracker } in petCards" :key="pet.petId" class="pet-card" :class="{ 'unbound-card': !pet.binding }">
         <view class="pet-header">
           <image
             v-if="petAvatarSource(pet)"
@@ -55,18 +55,24 @@
           </view>
           <view class="device-info">
             <text class="device-name">宠物定位器</text>
-            <view class="connection" :class="pet.device?.connectionStatus">
+            <view class="connection" :class="tracker?.connectionStatus">
               <view class="status-dot" />
-              <text>{{ connectionLabel(pet.device) }}</text>
+              <text>{{ connectionLabel(tracker) }}</text>
             </view>
           </view>
           <view class="device-battery">
-            <text>电量</text>
+            <text>{{ tracker?.batteryPct != null && tracker.connectionStatus !== 'online' ? '上次电量' : '电量' }}</text>
             <view class="battery-reading">
-              <view v-if="pet.device?.batteryPct != null" class="battery-icon" aria-hidden="true">
-                <view class="battery-fill" :style="{ width: `${pet.device.batteryPct}%` }" />
+              <view
+                v-if="tracker?.batteryPct != null"
+                class="battery-icon"
+                :class="{ inactive: tracker.connectionStatus !== 'online' }"
+                role="img"
+                :aria-label="`电量 ${tracker.batteryPct}%`"
+              >
+                <view class="battery-fill" :style="{ width: `${tracker.batteryPct}%` }" />
               </view>
-              <text class="battery-value">{{ batteryLabel(pet.device) }}</text>
+              <text v-else class="battery-value">未知</text>
             </view>
           </view>
         </view>
@@ -92,10 +98,11 @@
 </template>
 
 <script setup>
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 import { onLoad, onPullDownRefresh, onShow, onUnload } from '@dcloudio/uni-app'
 import AppNavigation from '../../components/AppNavigation.vue'
 import { useCapsuleLayout } from '../../composables/useCapsuleLayout.js'
+import { useTrackerSummaries } from '../../composables/useTrackerSummaries.js'
 import { isLocalWeChatDevelopment } from '../../config.js'
 import { openLocationTab, rememberLastViewedPet } from '../../services/location.js'
 import { avatarSource, downloadPetAvatar, listPets, removePetFromHome } from '../../services/pets.js'
@@ -108,7 +115,7 @@ const loadState = ref('loading')
 const showUnbindNotice = ref(false)
 const removingPetId = ref('')
 const { top: brandTop, height: brandHeight } = useCapsuleLayout()
-const statusLabels = { online: '在线', offline: '离线' }
+const statusLabels = { online: '在线', offline: '离线', shutdown: '已关机' }
 const avatarDownloads = new Map()
 let avatarSession = null
 let active = true
@@ -188,11 +195,13 @@ function refreshAvatarFiles(pets, session) {
 async function refreshPets() {
   const session = requireSession()
   if (!session) {
+    pets.value = []
     clearAvatarState()
     return
   }
 
   if (avatarSession !== session) {
+    pets.value = []
     clearAvatarState()
     avatarSession = session
     loadState.value = 'loading'
@@ -251,6 +260,15 @@ async function refreshPets() {
 
 onShow(refreshPets)
 
+const { summaryFor } = useTrackerSummaries({
+  deviceIds: () => pets.value.map((pet) => pet.binding?.deviceId).filter(Boolean),
+  onUnauthenticated: goToLogin,
+})
+const petCards = computed(() => pets.value.map((pet) => ({
+  pet,
+  tracker: pet.binding?.deviceId ? summaryFor(pet.binding.deviceId) : undefined,
+})))
+
 onUnload(() => {
   active = false
   requestSequence++
@@ -294,10 +312,6 @@ function openLocation(pet) {
 
 function connectionLabel(device) {
   return statusLabels[device?.connectionStatus] || '状态未知'
-}
-
-function batteryLabel(device) {
-  return device?.batteryPct == null ? '未知' : `${device.batteryPct}%`
 }
 
 function openDeviceManagement(pet) {
@@ -702,7 +716,7 @@ button::after {
 .battery-reading {
   display: flex;
   align-items: center;
-  gap: 12rpx;
+  min-height: 36rpx;
 }
 
 .battery-icon {
@@ -710,10 +724,15 @@ button::after {
   box-sizing: border-box;
   width: 44rpx;
   height: 23rpx;
+  margin-right: 6rpx;
   padding: 3rpx;
   border: 2rpx solid currentColor;
   border-radius: 6rpx;
   color: #4d8363;
+}
+
+.battery-icon.inactive {
+  color: var(--muted);
 }
 
 .battery-icon::after {
