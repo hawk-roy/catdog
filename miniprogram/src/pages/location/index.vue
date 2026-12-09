@@ -459,9 +459,9 @@ function focusOnPet() {
 
 function handleAction(action) {
   if (!actionsAvailable.value || !requireSession()) return
-  if (action === 'history') {
+  if (action === 'history' || action === 'fence') {
     if (pet.value?.petId) {
-      uni.navigateTo({ url: `/pages/location/history?petId=${encodeURIComponent(pet.value.petId)}` })
+      uni.navigateTo({ url: `/pages/location/${action}?petId=${encodeURIComponent(pet.value.petId)}` })
     }
     return
   }

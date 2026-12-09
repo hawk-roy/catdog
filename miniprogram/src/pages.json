@@ -36,6 +36,14 @@
       }
     },
     {
+      "path": "pages/location/fence",
+      "style": {
+        "navigationStyle": "custom",
+        "navigationBarTitleText": "电子围栏",
+        "disableScroll": true
+      }
+    },
+    {
       "path": "pages/profile/index",
       "style": {
         "navigationStyle": "custom",

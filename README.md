@@ -98,3 +98,16 @@ $testTracker.deviceCode | Set-Clipboard
 重启 Go 服务后，在定位页点「历史轨迹」可查看该宠物当天的上报点，也可以用日期选择器切换到其他日期。日期和轨迹时间按北京时间显示。播放时头像每秒前进一个点，到终点后再次点播放会从起点开始。地图按上报顺序连线。
 
 服务首次运行历史轨迹迁移时，最多能为每台设备保留此前仍存储的那一个最新定位点。其后新上报的位置会持续记录。联调时可先把模拟器切到「紧急」模式，等至少两次上报后，再打开历史轨迹验证回放。
+
+### 围栏中心地址
+
+在启动 Go 服务的 PowerShell 终端设置 `CATDOG_TENCENT_MAP_KEY`，使用已启用腾讯位置服务 WebService API 的 Key。从 `server/` 目录运行下面的命令。
+
+```powershell
+$env:CATDOG_TENCENT_MAP_KEY = [System.Net.NetworkCredential]::new('', (Read-Host '腾讯位置服务 WebService Key' -AsSecureString)).Password
+go run ./cmd/catdog
+```
+
+Go 服务在保存新中心或读取缺少地址的围栏时，仅将围栏中心的经纬度用于腾讯位置服务查询。已有围栏会在打开详情时自动补齐地址。成功获取的地址随围栏保存，中心变更后重新查询。Key 缺失或地址查询失败时，围栏仍可保存，地址一栏显示「暂无地址」。
+
+联调时可在设置 Key 的同一个终端运行 `go run ./cmd/catdog check-map-key`。命令用公共地点坐标验证腾讯访问权限，输出结果或脱敏错误。Go 启动日志中的 `geofenceAddressLookup` 表示当前进程是否已读取 Key。腾讯拒绝请求时，日志会给出状态码。常见的 `112` 表示出口 IP 未获授权，`111` 表示需要签名，`199` 表示 Key 未启用 WebService API。 [腾讯位置服务错误码](https://lbs.qq.com/service/webService/webServiceGuide/status)

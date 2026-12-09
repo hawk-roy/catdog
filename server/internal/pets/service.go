@@ -86,14 +86,23 @@ type Store interface {
 	BindDevice(ctx context.Context, userID, petID, bindingID string, codeHash [sha256.Size]byte) (Binding, error)
 	UnbindDevice(ctx context.Context, userID, petID string) error
 	HideFromHome(ctx context.Context, userID, petID string) error
+	ReadGeofence(ctx context.Context, userID, petID string) (*Geofence, error)
+	SaveGeofence(ctx context.Context, userID, petID string, fence Geofence) (Geofence, error)
+	SetGeofenceAddress(ctx context.Context, userID, petID string, latitude, longitude float64, address string) (bool, error)
+	DeleteGeofence(ctx context.Context, userID, petID string) error
 }
 
 type Service struct {
-	store Store
+	store                  Store
+	resolveGeofenceAddress func(context.Context, float64, float64) (string, error)
 }
 
 func New(store Store) *Service {
-	return &Service{store: store}
+	return NewWithGeofenceAddressResolver(store, nil)
+}
+
+func NewWithGeofenceAddressResolver(store Store, resolver func(context.Context, float64, float64) (string, error)) *Service {
+	return &Service{store: store, resolveGeofenceAddress: resolver}
 }
 
 func (s *Service) CheckDeviceClaim(ctx context.Context, userID string, request ClaimRequest) (Device, error) {

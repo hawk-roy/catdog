@@ -14,12 +14,15 @@ import (
 	"time"
 
 	"github.com/hawk-roy/catdog/server/internal/auth"
+	"github.com/hawk-roy/catdog/server/internal/geocode"
 	"github.com/hawk-roy/catdog/server/internal/httpapi"
 	"github.com/hawk-roy/catdog/server/internal/pets"
 	"github.com/hawk-roy/catdog/server/internal/postgres"
 	"github.com/hawk-roy/catdog/server/internal/tracker"
 	"github.com/hawk-roy/catdog/server/internal/wechat"
 )
+
+const tencentMapKeyEnv = "CATDOG_TENCENT_MAP_KEY"
 
 func main() {
 	logger := slog.New(slog.NewJSONHandler(os.Stderr, nil))
@@ -38,7 +41,23 @@ func runCommand(ctx context.Context, logger *slog.Logger, args []string) error {
 	if args[0] == "seed-device" {
 		return seedDevice(ctx, args[1:])
 	}
+	if len(args) == 1 && args[0] == "check-map-key" {
+		return checkMapKey(ctx, logger)
+	}
 	return errors.New("unknown CATDOG command")
+}
+
+func checkMapKey(ctx context.Context, logger *slog.Logger) error {
+	lookup := geocode.NewTencent(os.Getenv(tencentMapKeyEnv))
+	if lookup == nil {
+		return fmt.Errorf("%s is not set in this terminal", tencentMapKeyEnv)
+	}
+	// Check a public landmark instead of sending a saved fence location.
+	if _, err := lookup(ctx, 39.908722, 116.397499); err != nil {
+		return fmt.Errorf("Tencent WebService Key check: %w", err)
+	}
+	logger.Info("Tencent WebService Key check passed")
+	return nil
 }
 
 func run(ctx context.Context, logger *slog.Logger) error {
@@ -69,11 +88,22 @@ func run(ctx context.Context, logger *slog.Logger) error {
 	cancel()
 
 	service := auth.New(store, wechat.New(appID, appSecret), appID, agreementVersion, privacyVersion)
+	lookup := geocode.NewTencent(os.Getenv(tencentMapKeyEnv))
+	petService := pets.New(store)
+	if lookup != nil {
+		petService = pets.NewWithGeofenceAddressResolver(store, func(ctx context.Context, latitude, longitude float64) (string, error) {
+			address, err := lookup(ctx, latitude, longitude)
+			if err != nil && !errors.Is(err, context.Canceled) {
+				logger.Warn("geofence address lookup failed", "reason", err.Error())
+			}
+			return address, err
+		})
+	}
 	trackerService := tracker.New(store)
 	defer trackerService.Close()
 	server := &http.Server{
 		Addr:              listenAddr,
-		Handler:           httpapi.NewWithTrackers(service, pets.New(store), trackerService, simToken, logger),
+		Handler:           httpapi.NewWithTrackers(service, petService, trackerService, simToken, logger),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       10 * time.Second,
 		WriteTimeout:      25 * time.Second,
@@ -87,7 +117,7 @@ func run(ctx context.Context, logger *slog.Logger) error {
 		listener.Close()
 		return errors.New("CATDOG_SIM_TOKEN requires a loopback listen address")
 	}
-	logger.Info("CATDOG listening", "address", listener.Addr().String())
+	logger.Info("CATDOG listening", "address", listener.Addr().String(), "geofenceAddressLookup", lookup != nil)
 	serverErr := make(chan error, 1)
 	go func() {
 		serverErr <- server.Serve(listener)

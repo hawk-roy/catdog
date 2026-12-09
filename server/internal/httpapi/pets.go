@@ -36,6 +36,9 @@ func newPetsMux(authService *auth.Service, petService *pets.Service, logger *slo
 	mux.HandleFunc("PUT /v1/pets/{petId}/home-visibility", handler.authenticated(handler.hideFromHome))
 	mux.HandleFunc("PUT /v1/pets/{petId}/binding", handler.authenticated(handler.bindDevice))
 	mux.HandleFunc("DELETE /v1/pets/{petId}/binding", handler.authenticated(handler.unbindDevice))
+	mux.HandleFunc("GET /v1/pets/{petId}/geofence", handler.authenticated(handler.readGeofence))
+	mux.HandleFunc("PUT /v1/pets/{petId}/geofence", handler.authenticated(handler.saveGeofence))
+	mux.HandleFunc("DELETE /v1/pets/{petId}/geofence", handler.authenticated(handler.deleteGeofence))
 	mux.HandleFunc("POST /v1/pets", handler.authenticated(handler.create))
 	mux.HandleFunc("POST /v1/devices/claim-check", handler.authenticated(handler.checkDeviceClaim))
 	return mux
