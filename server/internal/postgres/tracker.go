@@ -10,6 +10,9 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
+const bindingLatestReport = `tracker_latest_reports r ON r.device_id = b.device_id
+	AND r.recorded_at >= b.valid_from AND r.received_at >= b.valid_from`
+
 func (s *Store) ResolveTracker(ctx context.Context, identifier string) (string, error) {
 	var deviceID string
 	err := s.pool.QueryRow(ctx, `SELECT device_id FROM devices
@@ -38,8 +41,7 @@ func (s *Store) ReadTrackerReport(ctx context.Context, userID, deviceID string) 
 	)
 	err := s.pool.QueryRow(ctx, `SELECT r.recorded_at, r.latitude, r.longitude, r.battery_pct, r.signal_bars, r.mode
 		FROM pet_device_bindings b JOIN pets p ON p.pet_id = b.pet_id
-		LEFT JOIN tracker_latest_reports r ON r.device_id = b.device_id
-			AND r.recorded_at >= b.valid_from AND r.received_at >= b.valid_from
+		LEFT JOIN `+bindingLatestReport+`
 		WHERE b.device_id = $2 AND b.valid_to IS NULL AND p.owner_user_id = $1`, userID, deviceID).
 		Scan(&recordedAt, &latitude, &longitude, &report.BatteryPct, &report.SignalBars, &mode)
 	if errors.Is(err, pgx.ErrNoRows) {

@@ -214,6 +214,7 @@ func TestTrackerHTTPFlow(t *testing.T) {
 }
 
 type trackerTestStore struct {
+	tracker.Store
 	mu     sync.Mutex
 	report *tracker.Report
 	saved  chan struct{}

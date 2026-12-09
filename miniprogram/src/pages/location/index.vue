@@ -106,7 +106,6 @@
               v-for="action in primaryActions"
               :key="action.id"
               class="primary-action"
-              :class="{ accent: action.id === 'navigate' }"
               :disabled="commandPending && (action.id === 'sound' || action.id === 'mode')"
               @tap="handleAction(action.id)"
             >
@@ -119,6 +118,8 @@
               v-for="action in quickActions"
               :key="action.id"
               class="quick-action"
+              :open-type="action.id === 'share' && shareReady ? 'share' : ''"
+              :data-action="action.id"
               :disabled="commandPending && action.id === 'shutdown'"
               @tap="handleAction(action.id)"
             >
@@ -150,7 +151,6 @@
     <TrackingModeSheet
       :visible="true"
       :modes="trackerModes"
-      :pet-name="pet?.name || ''"
       :selected-mode="selectedMode"
       :pending="commandPending"
       @select="selectedMode = $event"
@@ -163,6 +163,9 @@
 <script setup>
 import { computed, ref, watch } from 'vue'
 import { onHide, onLoad, onReady, onResize, onShow, onUnload } from '@dcloudio/uni-app'
+// #ifdef MP-WEIXIN
+import { onShareAppMessage } from '@dcloudio/uni-app'
+// #endif
 import TrackingModeSheet from '../../components/TrackingModeSheet.vue'
 import { useCapsuleLayout } from '../../composables/useCapsuleLayout.js'
 import { useLocationSheet } from '../../composables/useLocationSheet.js'
@@ -172,6 +175,9 @@ import {
   showChoosePet, showNoTrackers, trackerModes,
 } from '../../services/location.js'
 import { demoTrackerAddress } from '../../services/demoTrackerAddress.js'
+// #ifdef MP-WEIXIN
+import { createLocationShare } from '../../services/locationShare.js'
+// #endif
 import { avatarSource, defaultPetAvatar, downloadPetAvatar, listPets } from '../../services/pets.js'
 import { getSession, goToLogin, requireSession } from '../../services/session.js'
 import { createTrackerMarkerRenderer } from '../../services/trackerMarker.js'
@@ -190,6 +196,7 @@ const showTraffic = ref(false)
 const commandPending = ref(false)
 const modeSheetVisible = ref(false)
 const selectedMode = ref('normal')
+const preparedShare = ref(null)
 let petId = ''
 let pageVisible = false
 let sequence = 0
@@ -198,6 +205,8 @@ let pollTimer
 let mapMeasureTimer
 let activeRead = null
 let snapshotRevision = 0
+let shareInFlight = null
+let nextShareAttempt = 0
 
 const primaryActions = [
   { id: 'navigate', label: '导航寻宠', icon: '➤' },
@@ -240,6 +249,7 @@ const trackerState = computed(() => {
 })
 
 const latestPosition = computed(() => snapshot.value.position)
+const shareReady = computed(() => actionsAvailable.value && !!latestPosition.value && !!preparedShare.value)
 const viewport = computed(() => {
   const fix = latestPosition.value
   return fix ? { latitude: fix.latitude, longitude: fix.longitude, scale: 16 } : defaultTrackerViewport
@@ -283,6 +293,25 @@ onUnload(() => {
   markerRenderer.dispose()
 })
 
+// #ifdef MP-WEIXIN
+onShareAppMessage(({ from, target }) => {
+  const imageUrl = '/static/pets/empty-home.png'
+  if (from !== 'button' || target?.dataset?.action !== 'share') {
+    return { title: '喵汪科学', path: '/pages/login/index', imageUrl }
+  }
+
+  const share = preparedShare.value
+  if (!shareReady.value || !tracker || tracker.session !== getSession() || share.expiresAt <= Date.now()) {
+    return { title: '宠物位置暂不可用', path: '/pages/location/shared', imageUrl }
+  }
+  return {
+    title: `${pet.value.name}的实时定位`,
+    path: `/pages/location/shared?token=${share.token}`,
+    imageUrl,
+  }
+})
+// #endif
+
 function stopPolling() {
   pageVisible = false
   modeSheetVisible.value = false
@@ -312,6 +341,9 @@ function measureMap() {
 
 function clearTracker() {
   tracker = null
+  preparedShare.value = null
+  shareInFlight = null
+  nextShareAttempt = 0
   modeSheetVisible.value = false
   pet.value = null
   petAvatar.value = defaultPetAvatar
@@ -351,8 +383,8 @@ async function loadTracker() {
       return
     }
 
-    const deviceId = selectedPet.binding.deviceId
-    if (tracker?.deviceId !== deviceId || pet.value?.petId !== selectedPet.petId) clearTracker()
+    const { bindingId, deviceId } = selectedPet.binding
+    if (pet.value?.binding?.bindingId !== bindingId || pet.value?.petId !== selectedPet.petId) clearTracker()
     tracker = { sequence: request, session, deviceId, accessToken: session.accessToken }
     pet.value = selectedPet
     loadPetAvatar(selectedPet, session, request)
@@ -399,10 +431,37 @@ async function readTracker(current, revision) {
     }
     snapshot.value = next
     loadState.value = 'ready'
+    // #ifdef MP-WEIXIN
+    prepareLocationShare(current)
+    // #endif
   } catch (failure) {
     if (checkCurrentTracker(current)) handleReadFailure(failure)
   }
 }
+
+// #ifdef MP-WEIXIN
+async function prepareLocationShare(current = tracker, retry = false) {
+  const now = Date.now()
+  if (!latestPosition.value || shareInFlight || (!retry && now < nextShareAttempt) || !checkCurrentTracker(current)) return
+
+  const expiresAt = preparedShare.value?.expiresAt || 0
+  if (expiresAt > now + 60_000) return
+  if (expiresAt <= now) preparedShare.value = null
+
+  // The native share button needs a valid card before it opens the chat picker.
+  const request = createLocationShare(pet.value.petId, current.accessToken)
+  shareInFlight = request
+  nextShareAttempt = now + 30_000
+  try {
+    const link = await request
+    if (shareInFlight === request && checkCurrentTracker(current)) preparedShare.value = link
+  } catch {
+    // A later tracker refresh or a user tap can retry preparation.
+  } finally {
+    if (shareInFlight === request) shareInFlight = null
+  }
+}
+// #endif
 
 function handleReadFailure(failure) {
   if (failure?.code === 'UNAUTHENTICATED') {
@@ -473,24 +532,63 @@ function handleAction(action) {
     controlTracker({ action })
     return
   }
-  if (action !== 'navigate') {
-    uni.showToast({ title: '该功能待接入', icon: 'none' })
+  if (action === 'share') {
+    if (!latestPosition.value) {
+      uni.showToast({ title: '暂无可分享的定位', icon: 'none' })
+      return
+    }
+    // #ifdef MP-WEIXIN
+    if (preparedShare.value?.expiresAt > Date.now()) return
+    const wasPreparing = !!shareInFlight
+    const retrying = !wasPreparing && nextShareAttempt > 0
+    prepareLocationShare(tracker, true)
+    uni.showToast({ title: retrying ? '正在重试，请稍后再点' : '正在准备分享，请稍后再点', icon: 'none' })
+    // #endif
+    // #ifndef MP-WEIXIN
+    uni.showToast({ title: '请在微信小程序中分享位置', icon: 'none' })
+    // #endif
     return
   }
+  if (action === 'navigate') navigateToPet()
+}
 
+function navigateToPet() {
   const fix = latestPosition.value
   if (!fix) {
     uni.showToast({ title: '暂无定位数据', icon: 'none' })
     return
   }
-  uni.openLocation({
-    latitude: fix.latitude,
-    longitude: fix.longitude,
-    name: pet.value?.name || '宠物位置',
-    address: resolvedAddress.value,
+  const { latitude, longitude } = fix
+  const name = pet.value?.name || '宠物位置'
+  const address = resolvedAddress.value
+  const openLocation = () => uni.openLocation({
+    latitude,
+    longitude,
+    name,
+    address,
     scale: 17,
     fail: () => uni.showToast({ title: '暂时无法打开地图', icon: 'none' }),
   })
+
+  // #ifdef MP-WEIXIN
+  const map = mapStyle.value ? wx.createMapContext('tracker-map') : null
+  if (typeof map?.openMapApp === 'function') {
+    const request = sequence
+    map.openMapApp({
+      latitude,
+      longitude,
+      destination: name,
+      fail(error) {
+        if (pageVisible && request === sequence && !/cancel|取消/i.test(error?.errMsg || '')) {
+          openLocation()
+        }
+      },
+    })
+    return
+  }
+  // #endif
+
+  openLocation()
 }
 
 function openModeSheet() {

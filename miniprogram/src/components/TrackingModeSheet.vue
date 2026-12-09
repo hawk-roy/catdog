@@ -7,7 +7,6 @@
           <view class="back-chevron" aria-hidden="true" />
         </button>
         <text class="mode-title">定位模式</text>
-        <text v-if="petName" class="mode-pet-name">{{ petName }}</text>
       </view>
 
       <scroll-view class="mode-scroll" scroll-y enhanced :bounces="false" :show-scrollbar="false">
@@ -58,7 +57,6 @@
 const props = defineProps({
   visible: Boolean,
   modes: { type: Array, default: () => [] },
-  petName: { type: String, default: '' },
   selectedMode: { type: String, default: '' },
   pending: Boolean,
 })
@@ -152,16 +150,6 @@ function requestClose() {
   flex-shrink: 0;
   font-size: 38rpx;
   font-weight: 750;
-}
-
-.mode-pet-name {
-  min-width: 0;
-  margin-left: auto;
-  overflow: hidden;
-  color: #8a6c60;
-  font-size: 24rpx;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .mode-scroll {

@@ -36,6 +36,8 @@ func NewWithTrackers(authService *auth.Service, petService *pets.Service, tracke
 	mux.HandleFunc("GET /v1/devices/{deviceId}/telemetry", h.authenticated(h.telemetry))
 	mux.HandleFunc("POST /v1/devices/{deviceId}/commands", h.authenticated(h.command))
 	mux.HandleFunc("GET /v1/pets/{petId}/track-history", h.authenticated(h.trackHistory))
+	mux.HandleFunc("POST /v1/pets/{petId}/location-share", h.authenticated(h.createLocationShare))
+	mux.HandleFunc("GET /v1/pets/location-shares/{token}/position", h.readSharedLocation)
 	if simToken != "" {
 		mux.HandleFunc("GET /v1/dev/trackers/{identifier}/connect", h.connect)
 	}
@@ -148,6 +150,10 @@ func (h trackerHandler) writeError(w http.ResponseWriter, requestID string, err 
 		writeFailure(w, http.StatusBadRequest, "VALIDATION_ERROR", "Invalid tracker request", requestID)
 	case errors.Is(err, tracker.ErrNotFound):
 		writeFailure(w, http.StatusNotFound, "NOT_FOUND", "Tracker was not found", requestID)
+	case errors.Is(err, tracker.ErrLocationShareNotFound):
+		writeFailure(w, http.StatusNotFound, "SHARE_NOT_FOUND", "Location share was not found", requestID)
+	case errors.Is(err, tracker.ErrLocationUnavailable):
+		writeFailure(w, http.StatusConflict, "LOCATION_UNAVAILABLE", "Pet location is unavailable", requestID)
 	case errors.Is(err, tracker.ErrOffline):
 		writeFailure(w, http.StatusConflict, "DEVICE_OFFLINE", "Tracker is offline", requestID)
 	case errors.Is(err, tracker.ErrUpdateRequired):

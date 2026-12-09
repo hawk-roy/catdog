@@ -248,12 +248,6 @@
   font-weight: 650;
 }
 
-.primary-action.accent {
-  border-color: #b64b2a;
-  background: #b64b2a;
-  color: #fffdfc;
-}
-
 .quick-action {
   border-radius: 16rpx;
   background: transparent;

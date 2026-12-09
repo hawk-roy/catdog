@@ -28,6 +28,14 @@
       }
     },
     {
+      "path": "pages/location/shared",
+      "style": {
+        "navigationStyle": "custom",
+        "navigationBarTitleText": "宠物位置",
+        "disableScroll": true
+      }
+    },
+    {
       "path": "pages/location/history",
       "style": {
         "navigationStyle": "custom",

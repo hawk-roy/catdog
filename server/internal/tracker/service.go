@@ -3,6 +3,7 @@ package tracker
 import (
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"errors"
 	"sync"
 	"time"
@@ -40,6 +41,8 @@ type Store interface {
 	ReadTrackerReport(ctx context.Context, userID, deviceID string) (*Report, error)
 	SaveTrackerReport(ctx context.Context, deviceID string, report Report) error
 	ReadTrackHistory(ctx context.Context, userID, petID string, start, end time.Time, limit int) ([]TrackPoint, error)
+	CreateLocationShare(ctx context.Context, userID, petID string, digest [sha256.Size]byte, expiresAt time.Time) error
+	ReadLocationShare(ctx context.Context, digest [sha256.Size]byte) (SharedLocationReport, error)
 }
 
 type Position struct {
@@ -83,15 +86,24 @@ type device struct {
 }
 
 type Service struct {
-	store    Store
-	mu       sync.Mutex
-	devices  map[string]*device
-	shutdown map[string]bool
-	closed   bool
+	store           Store
+	sharedAddresses *sharedAddressCache
+	mu              sync.Mutex
+	devices         map[string]*device
+	shutdown        map[string]bool
+	closed          bool
 }
 
 func New(store Store) *Service {
-	return &Service{store: store, devices: make(map[string]*device), shutdown: make(map[string]bool)}
+	return NewWithSharedAddressResolver(store, nil)
+}
+
+func NewWithSharedAddressResolver(store Store, resolver func(context.Context, float64, float64) (string, error)) *Service {
+	service := &Service{store: store, devices: make(map[string]*device), shutdown: make(map[string]bool)}
+	if resolver != nil {
+		service.sharedAddresses = &sharedAddressCache{resolve: resolver, entries: make(map[string]*sharedAddress)}
+	}
+	return service
 }
 
 func (s *Service) ResolveTracker(ctx context.Context, identifier string) (string, error) {
@@ -103,6 +115,10 @@ func (s *Service) ReadTelemetry(ctx context.Context, userID, deviceID string) (T
 	if err != nil {
 		return Telemetry{}, err
 	}
+	return s.telemetryFromReport(deviceID, report), nil
+}
+
+func (s *Service) telemetryFromReport(deviceID string, report *Report) Telemetry {
 	s.mu.Lock()
 	result := Telemetry{Status: "offline"}
 	if s.shutdown[deviceID] {
@@ -121,7 +137,7 @@ func (s *Service) ReadTelemetry(ctx context.Context, userID, deviceID string) (T
 			result.Mode = &report.Mode
 		}
 	}
-	return result, nil
+	return result
 }
 
 func (s *Service) SendCommand(ctx context.Context, userID, deviceID string, request CommandRequest) (string, error) {

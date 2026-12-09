@@ -99,7 +99,7 @@ func run(ctx context.Context, logger *slog.Logger) error {
 			return address, err
 		})
 	}
-	trackerService := tracker.New(store)
+	trackerService := tracker.NewWithSharedAddressResolver(store, lookup)
 	defer trackerService.Close()
 	server := &http.Server{
 		Addr:              listenAddr,
